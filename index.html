@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="原生 WebGL 2.0 三维粒子系统：喷泉、烟花、重力、阻尼、风力与地面碰撞。" />
+    <meta name="theme-color" content="#07111d" />
+    <title>Particle Forge · 粒子动力实验室</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307111d'/%3E%3Ccircle cx='32' cy='13' r='5' fill='%235de5d5'/%3E%3Ccircle cx='18' cy='30' r='4' fill='%237ab8ff'/%3E%3Ccircle cx='46' cy='30' r='4' fill='%23ffbd66'/%3E%3Ccircle cx='25' cy='48' r='3' fill='%23f889c5'/%3E%3Ccircle cx='40' cy='47' r='3' fill='%237d8cff'/%3E%3Cpath d='M32 18 20 27m24 0L32 18M21 34l3 10m19-10-2 9' stroke='%23d9faff' stroke-width='2' opacity='.65'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="viewport" aria-label="三维粒子场景">
+        <canvas id="gl-canvas" aria-label="WebGL 2.0 粒子渲染画布"></canvas>
+
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div>
+            <p>COMPUTER GRAPHICS · TERM PROJECT</p>
+            <h1>Particle Forge</h1>
+            <span>粒子动力实验室</span>
+          </div>
+        </header>
+
+        <div class="stat-strip" aria-live="polite">
+          <div><strong id="particle-stat">0</strong><span>粒子</span></div>
+          <div><strong id="fps-stat">60</strong><span>FPS</span></div>
+          <div><strong id="effect-stat">喷泉</strong><span>效果</span></div>
+        </div>
+
+        <div class="scene-tip" id="scene-tip">
+          <span class="tip-dot"></span>
+          拖动旋转 · 滚轮缩放 · 点击画布发射
+        </div>
+
+        <div class="effect-tabs" role="group" aria-label="粒子效果">
+          <button class="effect-tab active" type="button" data-effect="fountain" aria-pressed="true">
+            <span class="tab-index">01</span>
+            <strong>能量喷泉</strong>
+            <small>连续发射 · 地面反弹</small>
+          </button>
+          <button class="effect-tab" type="button" data-effect="fireworks" aria-pressed="false">
+            <span class="tab-index">02</span>
+            <strong>夜空烟花</strong>
+            <small>自动升空 · 球形爆炸</small>
+          </button>
+        </div>
+
+        <div class="viewport-actions">
+          <button id="pause-button" class="action primary" type="button" aria-pressed="false"><span>Ⅱ</span>暂停</button>
+          <button id="restart-button" class="action" type="button">重新生成</button>
+          <button id="camera-button" class="action" type="button">重置相机</button>
+          <button id="fullscreen-button" class="action icon-action" type="button" aria-label="全屏" title="全屏">⛶</button>
+        </div>
+
+        <div id="loading-state" class="loading-state">
+          <div class="loader"></div>
+          <p>正在初始化 WebGL 2.0</p>
+        </div>
+      </section>
+
+      <aside class="control-panel" aria-label="粒子系统参数面板">
+        <div class="panel-top">
+          <div>
+            <p class="eyebrow">SIMULATION CONTROL</p>
+            <h2>实时参数</h2>
+          </div>
+          <span class="live-badge"><i></i> LIVE</span>
+        </div>
+
+        <section class="control-group">
+          <div class="group-title"><span>01</span><h3>发射器</h3></div>
+          <fieldset class="emitter-position">
+            <legend>发射位置（世界坐标）</legend>
+            <div class="coordinate-grid">
+              <label class="range-row">
+                <span><b>X</b><output id="emitter-x-output">0.0</output></span>
+                <input id="emitter-x" type="range" min="-4" max="4" step="0.1" value="0" />
+              </label>
+              <label class="range-row">
+                <span><b>Y</b><output id="emitter-y-output">0.1</output></span>
+                <input id="emitter-y" type="range" min="0.1" max="3" step="0.1" value="0.1" />
+              </label>
+              <label class="range-row">
+                <span><b>Z</b><output id="emitter-z-output">0.0</output></span>
+                <input id="emitter-z" type="range" min="-4" max="4" step="0.1" value="0" />
+              </label>
+            </div>
+          </fieldset>
+          <label class="range-row">
+            <span><b>粒子上限</b><output id="max-particles-output">3,000</output></span>
+            <input id="max-particles" type="range" min="500" max="10000" step="500" value="3000" />
+          </label>
+          <label class="range-row">
+            <span><b>发射速率</b><output id="emission-rate-output">520 /s</output></span>
+            <input id="emission-rate" type="range" min="60" max="1600" step="20" value="520" />
+          </label>
+          <label class="range-row">
+            <span><b>初始速度</b><output id="initial-speed-output">8.0</output></span>
+            <input id="initial-speed" type="range" min="2" max="16" step="0.5" value="8" />
+          </label>
+          <label class="range-row">
+            <span><b>速度扩散角</b><output id="spread-angle-output">13°</output></span>
+            <input id="spread-angle" type="range" min="0" max="45" step="1" value="13" />
+          </label>
+          <label class="range-row">
+            <span><b>生命周期</b><output id="lifetime-output">4.5 s</output></span>
+            <input id="lifetime" type="range" min="1" max="8" step="0.25" value="4.5" />
+          </label>
+          <label class="range-row">
+            <span><b>粒子大小</b><output id="particle-size-output">11 px</output></span>
+            <input id="particle-size" type="range" min="3" max="24" step="1" value="11" />
+          </label>
+        </section>
+
+        <section class="control-group">
+          <div class="group-title"><span>02</span><h3>力场与碰撞</h3></div>
+          <label class="range-row">
+            <span><b>重力</b><output id="gravity-output">9.8</output></span>
+            <input id="gravity" type="range" min="0" max="20" step="0.2" value="9.8" />
+          </label>
+          <label class="range-row">
+            <span><b>空气阻尼</b><output id="drag-output">0.18</output></span>
+            <input id="drag" type="range" min="0" max="1.5" step="0.02" value="0.18" />
+          </label>
+          <label class="range-row">
+            <span><b>风力强度</b><output id="wind-strength-output">1.2</output></span>
+            <input id="wind-strength" type="range" min="0" max="8" step="0.2" value="1.2" />
+          </label>
+          <label class="range-row">
+            <span><b>风向</b><output id="wind-direction-output">25°</output></span>
+            <input id="wind-direction" type="range" min="0" max="360" step="5" value="25" />
+          </label>
+          <label class="range-row">
+            <span><b>地面弹性</b><output id="bounce-output">0.52</output></span>
+            <input id="bounce" type="range" min="0" max="0.9" step="0.02" value="0.52" />
+          </label>
+        </section>
+
+        <section class="control-group appearance-group">
+          <div class="group-title"><span>03</span><h3>外观</h3></div>
+          <fieldset>
+            <legend>配色方案</legend>
+            <div class="palette-grid">
+              <button class="palette-button active" type="button" data-palette="aurora" aria-label="极光配色" aria-pressed="true"><i style="--a:#5de5d5;--b:#7ab8ff;--c:#7d8cff"></i><span>极光</span></button>
+              <button class="palette-button" type="button" data-palette="ember" aria-label="焰火配色" aria-pressed="false"><i style="--a:#ff8a5b;--b:#ffd166;--c:#ff5f8f"></i><span>焰火</span></button>
+              <button class="palette-button" type="button" data-palette="violet" aria-label="星云配色" aria-pressed="false"><i style="--a:#c77dff;--b:#7b8cff;--c:#ff87c8"></i><span>星云</span></button>
+              <button class="palette-button" type="button" data-palette="ice" aria-label="冰晶配色" aria-pressed="false"><i style="--a:#b8f2e6;--b:#7dd3fc;--c:#eef9ff"></i><span>冰晶</span></button>
+            </div>
+          </fieldset>
+          <label class="toggle-row">
+            <span><b>自动旋转</b><small>相机缓慢环绕场景</small></span>
+            <input id="auto-rotate" type="checkbox" checked />
+            <i aria-hidden="true"></i>
+          </label>
+          <label class="toggle-row">
+            <span><b>显示轨迹网格</b><small>辅助观察三维空间</small></span>
+            <input id="show-grid" type="checkbox" checked />
+            <i aria-hidden="true"></i>
+          </label>
+        </section>
+
+        <button id="reset-params" class="reset-params" type="button">恢复默认参数</button>
+
+        <footer class="panel-footer">
+          <span><i></i> WebGL 2.0</span>
+          <span>GPU POINT SPRITES</span>
+        </footer>
+      </aside>
+    </main>
+
+    <div id="webgl-error" class="error-screen hidden" role="alert">
+      <p class="eyebrow">STARTUP ERROR</p>
+      <h2>无法启动 WebGL 2.0</h2>
+      <p>请使用最新版 Chrome、Edge 或 Firefox，并在浏览器设置中启用硬件加速。</p>
+    </div>
+
+    <script src="js/math.js"></script>
+    <script src="js/shaders.js"></script>
+    <script src="js/particles.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
