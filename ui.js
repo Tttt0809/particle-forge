@@ -75,7 +75,7 @@ class WorldUI{
       e.innerHTML=icon(e.dataset.icon);if(e.title)e.setAttribute('aria-label',e.title);
     });
     this.small=matchMedia('(max-width:850px)').matches;
-    $('hud').classList.toggle('folded',this.small);
+    $('hud').classList.add('folded');
     const click=(id,fn)=>$(id).onclick=fn;
     click('random',()=>this.action(()=>app.random()));
     click('reset',()=>this.action(()=>app.choose(0)));

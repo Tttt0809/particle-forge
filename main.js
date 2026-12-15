@@ -3,9 +3,9 @@
 const canvas=document.getElementById('scene');
 const defaults={
   seed:2026,preset:0,size:1024,resolution:257,maxHeight:180,frequency:.004,octaves:6,persistence:.5,lacunarity:2,ridge:.65,warp:.35,
-  water:36,grass:.45,rock:.60,snow:.78,slopePower:1,
-  time:9.3,rate:1,azimuth:-52,ambient:.50,diffuse:.84,specular:.52,shine:32,clouds:.52,
-  fogDensity:.00075,fogStart:95,fogColor:'#b1d9f8',valley:true,lowFog:.16,
+  water:36,grass:.42,rock:.57,snow:.73,slopePower:1,
+  time:17.08,rate:1,azimuth:23,ambient:.64,diffuse:1.03,specular:.42,shine:40,clouds:.415,
+  fogDensity:.00091,fogStart:60,fogColor:'#91c2e3',valley:true,lowFog:.32,
   mode:0,lighting:true,shadows:true,waterOn:true,reflections:true,cycle:false,culling:true,lod:true,forest:true
 };
 const names=['阿尔卑斯雪山','新疆高山草原','挪威峡湾','云海仙境','海岛世界','冰封世界'];

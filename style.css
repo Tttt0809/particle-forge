@@ -29,6 +29,7 @@ h1{font:600 32px/1.23 "STZhongsong","Songti SC",SimSun,serif;letter-spacing:6px;
 .shortcuts{right:var(--gap);top:var(--gap);padding:5px 8px;gap:3px;border-radius:15px;background:#0a213085}
 .shortcuts button{width:37px;height:35px}
 #toggle{display:none}.folded #toggle{display:inline-flex}
+@media(min-width:760px){.folded .shortcuts #toggle{width:auto;padding:0 12px;background:#e2faf51c;color:#e5fff7;font-size:13px}.folded #toggle::after{content:"世界参数"}.folded .shortcuts #toggle:hover{background:#e2faf536}}
 #panel{top:calc(var(--gap) + 60px);right:var(--gap);width:var(--pw);max-height:calc(100% - var(--gap)*2 - 132px);display:flex;flex-direction:column;overflow:hidden}
 .folded #panel{display:none}
 .caption{font-size:16px;font-weight:600;gap:10px;padding:13px 16px 13px 19px;border-bottom:1px solid var(--line)}

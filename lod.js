@@ -94,8 +94,8 @@
     const d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]) / size;
     // 远离时稍晚降级，返回时稍晚升级，避免临界距离抖动引起频繁切换。
     const h = 0.025;
-    const near = 0.39 + (box.level < 0 ? 0 : box.level === 0 ? h : -h);
-    const far = 0.73 + (box.level < 0 ? 0 : box.level === 2 ? -h : h);
+    const near = 0.53 + (box.level < 0 ? 0 : box.level === 0 ? h : -h);
+    const far = 0.83 + (box.level < 0 ? 0 : box.level === 2 ? -h : h);
     return d < near ? 0 : d < far ? 1 : 2;
   }
 

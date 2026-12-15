@@ -83,16 +83,83 @@
           return 0.14 + 0.18 * far + 0.12 * low + 0.11 * detail
             + ice * (0.52 + 0.11 * mid + 0.39 * detail);
         }
-        default: { // 阿尔卑斯：中央湖盆，两侧山坡，远景主峰与前景山肩。
-          const bank = smooth(46, 205, d + 37 * mid - 22 * low);
-          const near = smooth(97, 372, z + 46 * low);
-          const shoulder = hill(x + 136, z - 226, 93, 126);
-          const slope = 0.085 + 0.046 * low + 0.045 * mid + 0.045 * detail
-            + bank * (0.36 + 0.20 * low + 0.12 * mid + 0.35 * detail)
-            + near * (0.31 + 0.13 * low + 0.10 * detail) + 0.063 * shoulder - 0.07 * bank * near;
-          return mix(slope, crest + 0.08 * hill(x + 81, z + 269, 94, 114), far);
+        default: {
+          // 冰斗湖：两条相交的山脊构成主山体，前后错开并在鞍部相接。
+          // 斜向岩层和分支沟谷会贯穿整片山坡，轮廓由种子扰动。
+          const sx = x + 17 * mid, sz = z + 22 * low;
+          // 斜向的三棱山脊向谷底扇形展开，各道分水岭长度不同。
+          const flank = (cx,cz,tilt,h,fall,across) => {
+            const az=sz-cz, ax=sx-cx;
+            const spread=Math.abs(ax-tilt*az)*across;
+            return h-Math.max(spread*.84+Math.abs(az)*fall*.68,
+                               Math.abs(az)*fall+spread*.41);
+          };
+          const spine=Math.max(
+            flank(-65,-126,.37,1.16,.0071,.0073),
+            flank(-25,-127,.24,.995,.0063,.011),
+            flank(-122,-133,-.22,.98,.0053,.0076),
+            flank(-82,-87,-.75,.895,.0065,.01),
+            flank(-95,-161,-.60,1.02,.0056,.0051),
+            flank(-21,-193,.29,.97,.0054,.0066),
+            flank(-161,-101,-.17,.79,.0042,.0072),
+            flank(-259,-92,.58,.93,.0043,.0057),
+            flank(132,-127,.60,.86,.0059,.0074),
+            flank(182,-222,-.45,1.03,.0046,.0048),
+            flank(69,-308,.16,.94,.0037,.0043),
+            flank(-233,-339,-.25,1.08,.0031,.0028)
+          );
+          // 陡坡上的刻蚀线沿着坡面走向伸展。高频褶皱在山麓逐步减弱。
+          const side=(x+62)/Math.max(1,1+Math.max(0,z+123)*.006);
+          const cut1=Math.abs(p.sample(side*f*5.1+3.6,z*f*2.6+8.43));
+          const cut2=Math.abs(p.sample((side+.24*z)*f*9.4+3.1,z*f*3.4));
+          const cut3=Math.abs(p.sample((x+.15*z)*f*16.5,z*f*8.4));
+          const scour=(.16*cut1+.09*cut2+.055*cut3)*(.55+.72*s.ridge);
+          const splinter=p.sample(26.7+x*f*17.1+cut1*.8,z*f*11.7+1.38);
+          const ridge=spine+.38*detail+.08*mid-1.16*scour+.068*splinter;
+          const mass=.22+.09*low+.26*detail+.09*mid;
+          const cliffs=Math.max(ridge, mass+.5*smooth(136,378,-z));
+          const iceWall=smooth(20,121,-z+23*mid+.17*Math.abs(x));
+          const bend = Math.abs(x-axis*.55-23*Math.sin(z*.021));
+          const land = smooth(42,194,bend+20*mid+9*low);
+          const spurL = hill(x+80,z-101,67,33);
+          const spurR = hill(x-102,z-30,62,59);
+          const bank = .064+land*(.35+.13*mid+.13*low+.19*detail)
+                       +.16*spurL+.18*spurR+.04*mid+.07*detail;
+          const shore = smooth(135,354,z+22*low+18*mid);
+          const lookout = .38 + .115*mid + .073*low + .14*detail;
+          const basin = mix(bank,lookout,shore);
+          // 伸入湖中的碎石脊与断开的低矮沙洲。
+          const shoal=.227*hill(x-28,z-93-.19*x,31,12)+.018*mid+.04*detail;
+          return Math.max(shoal,mix(basin,mass+.5*smooth(136,378,-z),iceWall),
+                          cliffs*smooth(-97,30,-z+Math.abs(x)*.13))+.043*detail;
         }
       }
+    }
+
+    erode(){
+      // 按海拔从高到低追踪每格的最大下降方向。汇集越多，坡面切入越深。
+      // 采用固定桶数的计数排序，避免每次生成时对十几万点逐个比较。
+      const n=this.n,h=this.heights,H=this.settings.maxHeight,step=this.step;
+      const bucket=new Int32Array(1024).fill(-1),next=new Int32Array(h.length);
+      const flow=new Float32Array(h.length).fill(1),cut=new Float32Array(h.length);
+      for(let i=0;i<h.length;i++){
+        const bin=Math.min(1023,Math.floor(h[i]/H*1023));
+        next[i]=bucket[bin];bucket[bin]=i;
+      }
+      const offsets=[1,-1,n,-n,n+1,n-1,1-n,-n-1];
+      for(let bin=1023;bin>=0;bin--)for(let i=bucket[bin];i!==-1;i=next[i]){
+        if(i<n||i>=n*(n-1)||i%n===0||i%n===n-1)continue;
+        let best=0,target=i;
+        for(let j=0;j<8;j++){
+          const drop=(h[i]-h[i+offsets[j]])*(j<4?1:Math.SQRT1_2);
+          if(drop>best){target=i+offsets[j];best=drop}
+        }
+        if(target===i)continue;
+        flow[target]+=flow[i];
+        const channel=clamp(Math.log2(flow[i])*.23);
+        cut[i]=H*.042*channel*smooth(.08,.78,best/step)*smooth(.32,.54,h[i]/H);
+      }
+      for(let i=0;i<h.length;i++)h[i]-=cut[i];
     }
 
     generate() {
@@ -109,9 +176,10 @@
       for (let i = 0; i < heights.length; ++i) {
         const h = heights[i];
         const ratio = (h - knee) / Math.max(0.001, highest - knee);
-        const t = h > knee ? knee + (1 - knee) * ratio * (1.38 - 0.38 * ratio) : h;
+        const t = h > knee ? knee + (1 - knee) * ratio * (1.14 - 0.14 * ratio) : h;
         heights[i] = this.settings.maxHeight * clamp(t);
       }
+      if(this.settings.preset!==4)this.erode();
       this.peak = [(top % n) * step - size / 2, heights[top], Math.floor(top / n) * step - size / 2];
     }
 

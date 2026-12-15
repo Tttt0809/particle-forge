@@ -35,10 +35,13 @@
       this.stop();
       this.elapsed=0;this.speed=42;
       const s=(this.size||1024)/1024,h=this.settings.maxHeight||180;
-      this.pos=[0,Math.max(h*2/3,this.settings.water+44),340*s];
+      // 默认机位从山肩俯视湖湾。手动调高水位后同样不会落入水下。
+      const alpine=this.settings.preset===0;
+      this.pos=alpine?[0,Math.max(.46*h,this.settings.water+29),283*s]:
+        [0,Math.max(h*2/3,this.settings.water+44),340*s];
       this.constrain();
       this.yaw=0;
-      this.pitch=Math.atan2(Math.max(h*.44,this.settings.water+7)-this.pos[1],440*s);
+      this.pitch=alpine?Math.atan2(h*.35-this.pos[1],390*s):Math.atan2(Math.max(h*.44,this.settings.water+7)-this.pos[1],440*s);
     }
     overview(){
       this.stop();

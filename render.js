@@ -17,12 +17,12 @@ function sunlight(s){
   const angle=Math.PI*(s.time-6.3)/12,azi=s.azimuth*Math.PI/180;
   const x=-Math.cos(angle),z=-.62*Math.sin(angle);
   const sun=normalize([x*Math.cos(azi)-z*Math.sin(azi),.785*Math.sin(angle),z*Math.cos(azi)+x*Math.sin(azi)]);
-  const day=smooth(-.215,.175,sun[1]),dusk=1-smooth(.025,.29,Math.abs(sun[1]));
+  const day=smooth(-.215,.175,sun[1]),dusk=1-smooth(.018,.39,Math.abs(sun[1]));
   const moon=1-smooth(-.29,-.09,sun[1]);
   const lightDir=sun[1]<-.09?sun.map(v=>-v):sun;
-  const zenith=mix(mix([.009,.027,.094],[.075,.323,.617],day),[.22,.173,.38],dusk*.71);
-  const horizon=mix(mix([.053,.114,.196],[.797,.89,.96],day),[1.,.511,.266],dusk*.94);
-  const sunTint=mix([1.26,.52,.205],[1.085,1.02,.92],smooth(-.02,.59,sun[1])).map(v=>v*smooth(-.096,.102,sun[1]));
+  const zenith=mix(mix([.009,.027,.094],[.055,.257,.46],day),[.22,.173,.38],dusk*.71);
+  const horizon=mix(mix([.053,.114,.196],[.872,.901,.942],day),[1.,.646,.393],dusk*.94);
+  const sunTint=mix([1.45,.542,.195],[1.065,1.04,.954],smooth(.045,.57,sun[1])).map(v=>v*smooth(-.096,.102,sun[1]));
   const tint=[1,3,5].map(i=>parseInt(s.fogColor.slice(i,i+2),16)/255);
   const skyFog=mix(horizon,tint,.45*day);
   return {sun,day,dusk,moon,lightDir,zenith,horizon,sunTint,skyFog};
@@ -36,36 +36,6 @@ function sunMatrix(dir,s){
   for(let i=0;i<3;i++)m[12+i]=-m[4+i]*s.maxHeight*.5;
   m[15]=1;return m;
 }
-// 程序化针叶林。每棵松树用三组交叉的立面，枝冠边缘在片元阶段裁出。
-const pineVS='#version 300 es\n'+Shaders.common+`
-layout(location=0) in vec4 root;
-out vec2 uv;
-out vec3 p;
-out float tone;
-void main(){
-  const vec2 quad[6]=vec2[6](vec2(-1,0),vec2(1,0),vec2(1,1),vec2(1,1),vec2(-1,1),vec2(-1,0));
-  uv=quad[gl_VertexID%6];
-  tone=fract(root.w*17.);
-  float a=float(gl_VertexID/6)*1.0472+tone*6.28;
-  p=root.xyz+vec3(cos(a)*uv.x*.28,uv.y,sin(a)*uv.x*.28)*root.w;
-  gl_Position=vp*vec4(p,1.);
-}`;
-const pineFS='#version 300 es\n'+Shaders.common+`
-in vec2 uv;
-in vec3 p;
-in float tone;
-uniform float snow;
-out vec4 col;
-void main(){
-  float x=abs(uv.x),y=uv.y;
-  float branch=fract(y*9.+.17*uv.x+tone);
-  float width=pow(max(0.,1.-y),.74)*(.93-.35*branch+.13*sin(y*109.+tone));
-  if((x>width||y<.11)&&x>.052)discard;
-  vec3 c=mix(vec3(.026,.102,.086),vec3(.22,.321,.168),tone*.66+.34*y);
-  c=mix(c,vec3(.78,.85,.87),smoothstep(snow-.1,snow,p.y/peak)*y);
-  c*=mix(vec3(.06,.11,.24),vec3(1.),day)*(.86+.28*uv.x*lightDir.x);
-  col=vec4(air(c,p),1.);
-}`;
 class LandscapeRenderer{
   constructor(canvas){
     const gl=this.gl=canvas.getContext('webgl2',{alpha:false,antialias:true,preserveDrawingBuffer:false});
@@ -98,7 +68,7 @@ class LandscapeRenderer{
     this.sky=program(Shaders.skyVs,Shaders.skyFs);
     this.water=program(Shaders.waterVs,Shaders.waterFs);
     this.depth=program(Shaders.shadowVs,Shaders.shadowFs);
-    this.pines=program(pineVS,pineFS);
+
     const texture=(unit,filter,wrap=gl.CLAMP_TO_EDGE)=>{
       gl.activeTexture(gl.TEXTURE0+unit);
       const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
@@ -125,9 +95,16 @@ class LandscapeRenderer{
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.mirrorTex,0);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     this.heightTex=texture(3,gl.NEAREST);
-    this.treeVAO=gl.createVertexArray();gl.bindVertexArray(this.treeVAO);
-    this.treeBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.treeBuffer);
-    gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(0);gl.vertexAttribDivisor(0,1);
+    // 可平铺三维随机场，给云、岩石和高山积雪共用。三维纹理有硬件插值。
+    gl.activeTexture(gl.TEXTURE8);
+    const volume=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,volume);
+    const field=new Uint8Array(64**3);
+    for(let i=0;i<field.length;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;field[i]=state>>>24}
+    gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,field);
+    gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    this.grove=new AlpineForest(gl,program);
+    this.detail=new AlpineDetail(gl,program);
     gl.bindVertexArray(null);
   }
   checkFBO(){
@@ -156,19 +133,9 @@ class LandscapeRenderer{
     this.forest(t,s);
   }
   forest(t,s){
-    const data=[],gl=this.gl;
-    let seed=Number(s.seed)>>>0;
-    const rand=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296};
-    for(let i=0;i<25500;i++){
-      const x=(rand()-.5)*t.size,z=(rand()-.5)*t.size,y=t.heightAt(x,z);
-      const height=2.6+rand()*6.1,k=rand();
-      const coverage=.52+.25*Math.sin(x*.041+Math.sin(z*.085))+.3*Math.sin(z*.071+x*.021)+.16*Math.sin(x*.18-z*.15);
-      if(k>coverage*(s.preset===1 ? .12 : s.preset===5 ? .16 : 1)||y<s.water+1.1||y>Math.min(s.snow-.07,s.rock-.04)*s.maxHeight)continue;
-      if(Math.hypot(t.heightAt(x+2,z)-y,t.heightAt(x,z+2)-y)>1.5)continue;
-      data.push(x,y-.66,z,height);
-    }
-    this.treeCount=data.length/4;
-    gl.bindBuffer(gl.ARRAY_BUFFER,this.treeBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+    this.grove.rebuild(t,s);
+    this.treeCount=this.grove.count;
+    this.detail.rebuild(t,s);
   }
   pass(u,s,mirror){
     const gl=this.gl;
@@ -185,9 +152,9 @@ class LandscapeRenderer{
       gl.disable(gl.POLYGON_OFFSET_FILL);gl.colorMask(true,true,true,true);
     }
     const stats=this.gpu.draw(u.vp,u.eye,s.culling,s.lod,s.mode===4);
-    if(s.mode===0&&s.forest&&this.treeCount){
-      this.pines(u);gl.bindVertexArray(this.treeVAO);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,18,this.treeCount);gl.bindVertexArray(null);
+    if(s.mode===0){
+      if(s.forest&&this.treeCount)this.grove.draw(u,s,mirror);
+      this.detail.draw(u,s,mirror);
     }
     return stats;
   }
@@ -204,13 +171,14 @@ class LandscapeRenderer{
       forwardV:[-view[2],-view[6],-view[10]],rightV:[view[0]/projection[0],view[4]/projection[0],view[8]/projection[0]],
       upV:[view[1]/projection[5],view[5]/projection[5],view[9]/projection[5]],extent:s.size,peak:s.maxHeight,
       lowFog:s.valley?s.lowFog:0,ice:s.preset===5?1:0,ocean:s.preset===4?1:0,reflectOn:+s.reflections,shadows:+(s.shadows&&s.lighting),
-      pixels:[w,h],reflection:0,grain:0,depths:1,mirrored:2,heightTex:3};
+      pixels:[w,h],reflection:0,grain:0,depths:1,mirrored:2,heightTex:3,shoreAO:4,canopyAO:7,volume:8};
     // 地形和太阳未变化时，阴影直接复用，省去额外的深度绘制。
-    const key=s.time.toFixed(2)+'/'+s.azimuth;
+    const key=[s.time.toFixed(2),s.azimuth,s.forest,s.water,s.rock,s.snow].join('/');
     if(u.shadows&&s.mode===0&&this.shadowKey!==key){
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowFBO);gl.viewport(0,0,1536,1536);
       gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clear(gl.DEPTH_BUFFER_BIT);
       this.depth(u);this.gpu.draw(lightVP,cam.pos,false,false,false);
+      if(s.forest)this.grove.shadow(u,s);
       this.shadowKey=key;
     }
     // 相机静止时只需低频刷新云的倒影，水波仍按每帧扰动。
