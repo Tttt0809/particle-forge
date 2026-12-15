@@ -54,11 +54,17 @@ vec3 skyColor(vec3 r){
   col+=sunTint*(.125*pow(ds,6.)+.19*pow(ds,60.)+.64*pow(ds,920.)+1.42*smoothstep(.99978,.99989,ds));
   if(moon>.001){
     vec2 sq=r.xz/(.27+abs(r.y));
-    float band=exp(-pow(abs(dot(r,normalize(vec3(.7,.23,.43))))*5.,2.));
+    float axis=dot(r,normalize(vec3(.35,.91,.17)));
+    float band=exp(-pow(abs(axis)*6.,2.));
     float star=noise2(floor(sq*157.));
     float point=1.-smoothstep(.0,.215,length(fract(sq*157.)-.5));
-    float galaxy=band*detail(sq*14.)*.26;
-    col+=moon*(vec3(.37,.47,.78)*galaxy+vec3(.85,.92,1.)*
+    vec2 plane=vec2(r.x+.41*r.z,r.y)*vec2(5.,12.);
+    float nebula=detail(plane+detail(plane*2.4)*2.);
+    float dust=detail(plane*5.);
+    float galaxy=band*(.09+nebula*.36)*smoothstep(.20,.78,nebula*.68+dust*.32);
+    float distant=step(.968,noise2(floor(sq*345.)))*(1.-smoothstep(.0,.31,length(fract(sq*345.)-.5)));
+    col+=moon*(vec3(.162,.165,.34)*galaxy+vec3(.67,.81,1.)*distant*(.24+band*.52));
+    col+=moon*(vec3(.45,.49,.76)*galaxy+vec3(.85,.92,1.)*
       (.14*pow(dm,75.)+smoothstep(.9995,.99963,dm)+step(.979,star)*point*(.84+.16*sin(4.*clockSec+star*60.))));
   }
   if(y>.015&&clouds>.001){
@@ -90,6 +96,54 @@ vec3 skyColor(vec3 r){
   return mix(horizon,col,smoothstep(-.02,.048,r.y));
 }
 `;
+// 原始高度场以外的远景山带。内圈与地形边界一一共用坐标，高度读自同一张浮点纹理。
+// 每个实例是一圈三角带，越外层步长越大。只在自然地貌视图中绘制，地图不扩张。
+const ridgeVs='#version 300 es\n'+common+`
+uniform highp sampler2D heightTex;
+uniform int resolution;
+out vec3 p;
+out float rim;
+void main(){
+  int n=resolution-1;
+  int i=(gl_VertexID/2)%(4*n);
+  int side=i/n,k=i%n;
+  ivec2 cell=side==0?ivec2(k,0):side==1?ivec2(n,k):side==2?ivec2(n-k,n):ivec2(0,n-k);
+  vec2 q=vec2(cell)/float(n)-.5;
+  float d=float(gl_InstanceID+gl_VertexID%2)/36.;
+  float shift=d*(.16+1.30*d);
+  vec2 pos=q*(1.+2.*shift);
+  vec2 warp=vec2(noise2(pos*5.),noise2(pos.yx*4.+8.))-.5;
+  float f=detail(pos*vec2(6.,4.7)+warp*1.27);
+  float ridge=1.-abs(2.*f-1.);
+  float low=detail(pos*2.5+vec2(13.,45.));
+  float h=water+peak*(.046+.67*ridge*ridge*(.15+low)*smoothstep(.01,.34,shift)+.14*low);
+  float edge=texelFetch(heightTex,cell,0).r;
+  h=mix(edge,h,smoothstep(0.,.128,shift));
+  p=vec3(pos.x*extent,h,pos.y*extent);
+  rim=smoothstep(.0,1.43,shift);
+  gl_Position=vp*vec4(p,1.);
+}`;
+const ridgeFs='#version 300 es\n'+common+`
+in vec3 p;
+in float rim;
+uniform float snow;
+out vec4 outColor;
+void main(){
+  if(reflection==1 && p.y<water)discard;
+  // 在世界坐标采样风化岩层，减弱稀疏远景网格的面间明暗跳变。
+  vec3 facet=normalize(cross(dFdx(p),dFdy(p)));
+  if(facet.y<0.)facet=-facet;
+  vec2 q=p.xz/extent*12.;
+  float t=detail(q);
+  vec3 n=normalize(vec3(t-detail(q+vec2(.13,0)),.23,t-detail(q+vec2(0,.13)))+.19*facet);
+  float kd=max(0.,dot(n,lightDir));
+  float cap=smoothstep(snow-.17,snow+.03,p.y/peak-.16*(1.-n.y)+(t-.5)*.33);
+  vec3 stone=mix(vec3(.152,.203,.195),vec3(.34,.365,.43),smoothstep(.0,.41,(p.y-water)/peak));
+  vec3 albedo=mix(stone,vec3(.87,.92,.985),cap);
+  vec3 color=albedo*(vec3(.068,.093,.17)+day*vec3(.24,.31,.36)+kd*(sunTint+moon*.24));
+  color=air(color,p);
+  outColor=vec4(mix(color,horizon,rim),1.);
+}`;
 const skyVs=`#version 300 es
 out vec2 ndc;
 void main(){
@@ -211,7 +265,7 @@ void main(){
     // 分开处理蓝色天光、暖色直射光和接触阴影，避免背光山坡变成纯黑色。
     float kd=max(0.,dot(sn,lightDir));
     float ks=kd>.0?pow(max(0.,dot(reflect(-lightDir,sn),v)),shine):0.;
-    vec3 fill=mix(vec3(.15,.265,.478),vec3(.555,.731,.958),day);
+    vec3 fill=mix(vec3(.205,.324,.562),vec3(.555,.731,.958),day);
     vec3 key=sunTint+moon*vec3(.19,.28,.43);
     float shadow=visibility(p,max(0.,dot(n,lightDir)));
     float occlusion=1.-.61*texture(shoreAO,p.xz/extent+.5).r;
@@ -283,5 +337,5 @@ void main(){
   vec3 color=mix(body*(.72+.28*shadow),refl,fresnel)+bright*(sunTint+moon*.19)*shadow+foam*.086*(day+.08);
   outColor=vec4(mix(mix(color,air(color,p),1.-fresnel),horizon,farSea),.36+.64*smoothstep(.0,2.9,depth));
 }`;
-return {common,shade,skyVs,skyFs,landVs,landFs,shadowVs,shadowFs,waterVs,waterFs};
+return {common,shade,ridgeVs,ridgeFs,skyVs,skyFs,landVs,landFs,shadowVs,shadowFs,waterVs,waterFs};
 })();

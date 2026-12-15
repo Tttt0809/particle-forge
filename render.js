@@ -68,6 +68,7 @@ class LandscapeRenderer{
     this.sky=program(Shaders.skyVs,Shaders.skyFs);
     this.water=program(Shaders.waterVs,Shaders.waterFs);
     this.depth=program(Shaders.shadowVs,Shaders.shadowFs);
+    this.ridge=program(Shaders.ridgeVs,Shaders.ridgeFs);
 
     const texture=(unit,filter,wrap=gl.CLAMP_TO_EDGE)=>{
       gl.activeTexture(gl.TEXTURE0+unit);
@@ -153,6 +154,10 @@ class LandscapeRenderer{
     }
     const stats=this.gpu.draw(u.vp,u.eye,s.culling,s.lod,s.mode===4);
     if(s.mode===0){
+      if(!u.ocean && u.forwardV[1]>-.998){
+        this.ridge(u);gl.bindVertexArray(null);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,8*(s.resolution-1)+2,36);
+      }
       if(s.forest&&this.treeCount)this.grove.draw(u,s,mirror);
       this.detail.draw(u,s,mirror);
     }

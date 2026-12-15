@@ -253,10 +253,10 @@
         const [x,z]=orbit(1.92-3.3*i/5);
         put(x,Math.max(24,peak[1]+36+i*3-this.ground(x,z)),z,...focus);
       }
-      for(const [k,z,h] of [[.19,-42,68],[.55,216,89],[.87,384,43],[1,350,12]]){
+      for(const [k,z,h] of [[.19,-42,61],[.55,216,47],[.87,384,-26],[1,350,12]]){
         const px=mix(orbit(-1.38)[0],-38*s,k),pz=z*s;
         put(px,k===1?h:Math.max(12,peak[1]+h-this.ground(px,pz)),pz,
-          mix(focus[0],-36*s,k),mix(focus[1],low,k),mix(focus[2],-98*s,k));
+          mix(focus[0],-36*s,k),mix(focus[1],low,k)+m*.25*Math.sin(Math.PI*k),mix(focus[2],-98*s,k));
       }
       // 预采样地表，向前和向后传播必要的最低安全高度，再做平滑。
       // 这样能在高山到来之前抬升，不必每帧跟随每一块碎石上下抖动。
