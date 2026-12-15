@@ -2,67 +2,55 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<title>山海之间 · 3D 程序化自然世界 | Beyond Mountains</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#091326">
-<title>遗迹寻踪 · 3D 迷宫寻宝</title>
+<meta name="theme-color" content="#132d32">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<defs>
- <symbol id="compass" viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" stroke-width="1.6"/><path stroke-width="1.2" d="M9 9 39 39M9 39 39 9M24 1l5 18 18 5-18 5-5 18-5-18-18-5 18-5Z" fill="#13213e"/><path d="M24 1v23l5-5ZM47 24H24l5 5ZM24 47V24l-5 5ZM1 24h23l-5-5Z" stroke="none" fill="currentColor"/><circle cx="24" cy="24" r="3" fill="#ffe294" stroke="none"/></symbol>
- <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e49a32" stroke="#ffe690"/><circle cx="12" cy="12" r="7" stroke="#ad651d" stroke-width="1"/><path d="m12 6-4.5 6 4.5 6 4.5-6Z" fill="#fff0a3" stroke="none"/></symbol>
- <symbol id="key" viewBox="0 0 24 24"><circle cx="16.5" cy="7.5" r="5"/><path d="M13 11 3 21m3-3 3 3m0-6 2 2" stroke-width="2.8"/></symbol>
- <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8.5"/><path d="M12 8v5l3 2M10 1h4m-2 0v3m6 2 2-2"/></symbol>
- <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zm13 0q3 3 0 6m3-9q6 6 0 12"/></symbol>
- <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zm13 1 5 5m0-5-5 5"/></symbol>
- <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
- <symbol id="restart" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 1 6M4 5v6h6"/></symbol>
- <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8Z"/></symbol>
- <symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
- <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
-</defs>
-</svg>
-<main>
- <canvas id="scene" aria-label="3D 迷宫。用方向键移动，或点击地砖自动寻路。"></canvas>
+<canvas id="scene" aria-label="山海之间三维地形，点击锁定鼠标，拖动环视，WASD 移动"></canvas>
+<div id="hud">
  <header>
-  <div class="title"><svg><use href="#compass"/></svg><div><h1>遗迹寻踪</h1><small>RUIN QUEST</small></div></div>
-  <div class="stats panel">
-   <span aria-label="剩余时间" title="剩余时间"><svg><use href="#clock"/></svg><b id="time">--:--</b></span>
-   <span aria-label="本关金币" title="本关金币"><svg><use href="#coin"/></svg><b id="coins">0 / 5</b></span>
-   <span aria-label="本关钥匙" title="本关钥匙" id="key-stat"><svg><use href="#key"/></svg><b id="keys">0 / 1</b></span>
+  <div class="logo">
+   <svg viewBox="0 0 62 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 35 24 5l19 27m-14-20 6-8 24 31M15 19l9 3 4-5 7 4m-19 13 10-13m9-2 10 15M4 40q12-5 27-1t26-1M14 45h27"/></g></svg>
+   <div><h1>山海之间</h1><div class="latin">BEYOND MOUNTAINS</div></div>
   </div>
-  <nav>
-   <button id="audio" class="panel icon" title="关闭音效" aria-label="关闭音效"><svg><use href="#sound"/></svg></button>
-   <button id="retry" class="panel icon" title="重玩本关 (R)" aria-label="重玩本关"><svg><use href="#restart"/></svg></button>
-   <button id="pause-btn" class="panel icon" title="暂停 (空格)" aria-label="暂停"><svg><use href="#pause"/></svg></button>
-  </nav>
+  <div class="location"><span data-icon="pin"></span><strong id="world"></strong><i></i><span id="seedLabel"></span></div>
  </header>
- <section class="level"><div class="chapter"><span id="number">01 / 03</span><i></i><i></i><i></i></div>
-  <h2 id="name">月影遗迹</h2>
-  <p id="goal" aria-live="polite">找到金钥匙，进入传送门</p>
+ <nav class="shortcuts glass">
+  <button id="home" title="回到初始视角" data-icon="home"></button>
+  <button id="overview" title="俯瞰全图" data-icon="map"></button>
+  <button id="sound" title="开启环境音" data-icon="mute"></button>
+  <button id="help" title="操作指南" data-icon="keyboard"></button>
+  <button id="toggle" title="展开或收起参数" data-icon="sliders"></button>
+ </nav>
+ <aside class="glass" id="panel">
+  <div class="caption"><span data-icon="sliders"></span>世界参数<button id="fold" title="收起参数" data-icon="fold"></button></div>
+  <div id="controls"></div>
+  <div class="files"><button id="save"><span data-icon="save"></span>保存参数</button><button id="load"><span data-icon="folder"></span>加载参数</button></div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+ </aside>
+ <div class="map" aria-label="迷你高度地图"><canvas width="256" height="256" id="minimap"></canvas><b>北</b></div>
+ <section class="glass" id="stats">
+  <button id="performance" title="查看详细性能数据"><i></i><strong id="fps">—</strong> FPS <span id="alt"></span><span data-icon="up"></span></button>
+  <div id="numbers" hidden></div>
  </section>
- <div id="hint" role="status" hidden></div>
- <footer>
-  <div class="guide"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <em>移动</em></span><span><svg><use href="#mouse"/></svg> 点击地面寻路</span><span id="orbit-tip">右键旋转 · 滚轮缩放</span><span><kbd>空格</kbd> 暂停</span></div>
-  <span id="score-wrap">得分 <strong id="score">0000</strong></span>
-  <button class="gold" id="start"><svg><use href="#play"/></svg>开始冒险</button>
+ <footer class="glass">
+  <button id="random" title="生成新世界 (R)"><span data-icon="shuffle"></span>生成新世界</button>
+  <button id="presets" title="地貌预设"><span data-icon="mountain"></span>地貌预设</button>
+  <button id="tour" title="自动飞行 (F)"><span data-icon="plane"></span><span id="tourText">自动飞行</span></button>
+  <button id="clock" title="时间控制"><span data-icon="sun"></span><span id="timeText">时间控制</span></button>
+  <button id="reset" title="恢复默认"><span data-icon="reset"></span>恢复默认</button>
+  <button id="photo" title="保存截图 (P)"><span data-icon="camera"></span>保存截图</button>
  </footer>
- <section id="overlay" hidden>
-  <div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="heading">
-   <svg class="seal"><use href="#compass"/></svg><small id="eyebrow"></small>
-   <h2 id="heading"></h2><p id="summary"></p>
-   <button class="gold" id="continue"></button>
-   <button id="again" class="plain">重玩本关</button>
-  </div>
- </section>
- <noscript>请使用支持 JavaScript 的浏览器打开游戏。</noscript>
-</main>
-<script src="js/game.js"></script>
-<script src="js/mesh.js"></script>
-<script src="js/world.js"></script>
-<script src="js/render.js"></script>
-<script src="js/app.js"></script>
+ <section id="popup" class="glass" hidden><div class="caption"><span id="popupTitle"></span><button id="close" title="关闭" data-icon="close"></button></div><div id="popupBody"></div></section>
+ <div id="toast" role="status" hidden></div>
+</div>
+<div id="warning" hidden></div>
+<script src="noise.js"></script><script src="terrain.js"></script><script src="lod.js"></script>
+<script src="camera.js"></script><script src="audio.js"></script><script src="shaders.js"></script>
+<script src="render.js"></script><script src="ui.js"></script><script src="main.js"></script>
 </body>
 </html>
