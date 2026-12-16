@@ -198,9 +198,15 @@
         // 给片元着色器提供细微冷暖色调，避免随帧闪动或改变主要材质。
         const grain = this.noise.sample(wx * 0.082 + 2.7, wz * 0.082 + 0.9);
         const warmth = this.noise.sample(wx * 0.019 + 5, wz * 0.019 + 1.7);
-        colors[j] = 1 + 0.08 * grain + 0.045 * warmth;
-        colors[j + 1] = 1 + 0.075 * grain + 0.015 * warmth;
-        colors[j + 2] = 1 + 0.07 * grain - 0.045 * warmth;
+        // 比较近邻和较远地势的平均值。在凹陷山沟减弱天光，露出岩脊。
+        const sx = Math.max(x-4,0), ex = Math.min(x+4,n-1);
+        const sz = Math.max(z-4,0), ez = Math.min(z+4,n-1);
+        const laplace = (h[z*n+l] + h[z*n+r] + h[a*n+x] + h[b*n+x])*.25-h[k];
+        const valley = (h[z*n+sx]+h[z*n+ex]+h[sz*n+x]+h[ez*n+x])*.25-h[k];
+        const ao = 1-Math.min(.089,Math.max(-.071,(laplace*.16+valley*.041)*inv/step));
+        colors[j] = ao + 0.08 * grain + 0.045 * warmth;
+        colors[j + 1] = ao + 0.075 * grain + 0.015 * warmth;
+        colors[j + 2] = ao + 0.07 * grain - 0.045 * warmth;
         vertices[o] = wx; vertices[o + 1] = h[k]; vertices[o + 2] = wz;
         for (let axis = 0; axis < 3; axis++) {
           vertices[o + 3 + axis] = normals[j + axis];

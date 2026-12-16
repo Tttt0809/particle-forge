@@ -22,12 +22,24 @@ float noise2(vec2 p){
 float detail(vec2 p){
   return .52*noise2(p)+.26*noise2(p*2.13+17.)+.14*noise2(p*4.36-8.)+.08*noise2(p*8.92);
 }
+// 用随风移动的云量场调制地面直射光，让山谷中明暗随云层缓慢移动。
+float cloudLight(vec3 p){
+  vec2 q=(p.xz+sun.xz*(peak-p.y)*.72)*.007+vec2(.017,.011)*clockSec;
+  float rho=detail(q)+clouds*.39;
+  return 1.-day*clouds*.64*smoothstep(.46,.84,rho);
+}
 float mist(vec3 p){
   float d=length(p-eye);
   float altitude=(p.y-water)/peak;
   float roll=noise2(p.xz*.012+clockSec*.006)-.5;
   float valley=lowFog*(1.-smoothstep(-.05,.38,altitude-roll*.16));
-  float vapor=valley*(.36+.17*roll)*smoothstep(34.,218.,d);
+  // 水面上方的薄雾随风游动。沿视线的两处采样让山脚雾带保持视差。
+  vec3 a=mix(eye,p,.70);
+  vec2 drift=vec2(.006,.002)*clockSec;
+  float wisp=detail(p.xz*vec2(.009,.016)+drift);
+  float shelf=1.-smoothstep(.013,.084,abs(altitude-.079-roll*.087));
+  float haze=1.-smoothstep(.012,.097,abs((a.y-water)/peak-.108+.087*(wisp-.5)));
+  float vapor=valley*(.243+.13*roll+shelf*wisp*.42+haze*noise2(a.xz*.014+drift)*.3)*smoothstep(34.,218.,d);
   // 沿视线的空气透视随距离增长，上方山尖比谷底通透。
   float density=fogDensity*max(d-fogStart,0.)*(1.+1.6*valley);
   return clamp(1.-exp(-density*(.79+.63*smoothstep(340.,950.,d)))+vapor,0.,1.);
@@ -35,7 +47,7 @@ float mist(vec3 p){
 vec3 air(vec3 col,vec3 p){
   vec3 ray=normalize(p-eye);
   float hemi=pow(max(0.,dot(ray,sun)),8.);
-  vec3 fog=skyFog+sunTint*hemi*.16;
+  vec3 fog=skyFog+sunTint*(.028+.12*hemi);
   float amount=mist(p);
   return mix(col,fog,amount)+sunTint*hemi*.027*(1.-amount);
 }
@@ -45,7 +57,9 @@ const atmosphere=`
 float vaporAt(vec3 pos){
   vec3 q=pos*vec3(1.,1.36,1.);
   float n=.45*grain3(q)+.255*grain3(q*2.04+15.)+.15*grain3(q*4.19)+.084*grain3(q*8.53)+.043*grain3(q*17.3)+.018*grain3(q*36.7);
-  return n-.784+.54*clouds-.31*pow(abs(pos.y)*1.48,2.);
+  float bank=grain3(q*.49+vec3(5.,.6,2.));
+  float top=abs(pos.y+.07);
+  return n+.24*(bank-.5)-.779+.54*clouds-.61*top*top;
 }
 vec3 skyColor(vec3 r){
   float y=max(.0,r.y);
@@ -68,7 +82,7 @@ vec3 skyColor(vec3 r){
       (.14*pow(dm,75.)+smoothstep(.9995,.99963,dm)+step(.979,star)*point*(.84+.16*sin(4.*clockSec+star*60.))));
   }
   if(y>.015&&clouds>.001){
-    vec2 dir=r.xz/(y+.09);
+    vec2 dir=r.xz/(y+.13);
     float haze=detail(dir*vec2(2.9,4.8)+vec2(.017*clockSec,3.));
     col+=vec3(1.,.85,.71)*smoothstep(.49,.91,haze)*.145*clouds*day;
     // 沿云层底面到顶面步进，同一个场景的天空和水面倒影共享噪声坐标。
@@ -77,16 +91,17 @@ vec3 skyColor(vec3 r){
     float trans=1.;
     for(int i=0;i<14;i++){
       float h=(float(i)+.5)/14.-.5;
-      vec2 q=dir*(3.5+h*.62)+vec2(5.,7.)+wind;
+      vec2 q=dir*(2.81+h*.81)+vec2(5.,7.)+wind+eye.xz*.003;
       vec3 pos=vec3(q.x,h,q.y);
       float rho=vaporAt(pos);
       if(rho>0.){
-        float lit=clamp(.61+3.5*(rho-vaporAt(pos+sun*.34))-rho*1.25+h*.32,.08,1.);
-        vec3 ink=mix(vec3(.052,.08,.146),vec3(.61,.689,.778),day);
-        ink=mix(ink,vec3(.36,.245,.315),.54*dusk);
-        vec3 edge=sunTint*(.51+.32*pow(ds,13.)+.18*dusk);
+        float lit=clamp(.57+3.82*(rho-vaporAt(pos+sun*.36))-rho*.98+h*.39,.08,1.);
+        lit+=.32*pow(ds,17.)*exp(-5.2*rho);
+        vec3 ink=mix(vec3(.052,.08,.146),vec3(.47,.55,.685),day);
+        ink=mix(ink,vec3(.323,.21,.287),.54*dusk);
+        vec3 edge=sunTint*(.69+.32*pow(ds,13.)+.15*dusk);
         vec3 c=ink+edge*lit;
-        float alpha=1.-exp(-rho*2.15);
+        float alpha=1.-exp(-rho*2.72);
         scatter+=c*alpha*trans;trans*=1.-alpha;
         if(trans<.01)break;
       }
@@ -200,6 +215,35 @@ out vec4 outColor;
 uniform float grass,rock,snow,slopePower,ambient,diffuse,specular,shine,ice;
 uniform int lighting,mode,forest;
 uniform sampler2D canopyAO,shoreAO;
+uniform highp sampler2DArray surface;
+// 三平面投影让陡崖也能看到正确比例的岩纹。世界坐标锁定纹理，镜头移动时不会滑动。
+// 用岩石局部坐标旋转层理走向，将贴图的切线法线还原成世界空间扰动。
+vec3 matAt(vec2 uv,float layer){
+  return texture(surface,vec3(uv.x,-uv.y,layer)).rgb;
+}
+vec4 cliffAt(vec3 q,vec3 weight,float layer){
+  vec3 a=matAt(q.zy,layer),b=matAt(q.xz,layer),c=matAt(q.xy,layer);
+  float l=dot(a*weight.x+b*weight.y+c*weight.z,vec3(.36,.52,.12));
+  vec2 x=matAt(q.zy,layer+1.).xy*2.-1.;
+  vec2 y=matAt(q.xz,layer+1.).xy*2.-1.;
+  vec2 z=matAt(q.xy,layer+1.).xy*2.-1.;
+  vec3 f=weight.x*vec3(0.,x.y,x.x)+weight.y*vec3(y.x,0.,y.y)+weight.z*vec3(z,0.);
+  return vec4(f,l);
+}
+// 沿眼睛与山壁之间的射线查询阴影，受光的微尘形成透过山口的光带。
+float scattered(vec3 target){
+  if(shadows==0||reflection==1||day<.01||fogDensity==0.)return 0.;
+  vec3 start=(lightVP*vec4(eye,1.)).xyz*.5+.5;
+  vec3 finish=(lightVP*vec4(target,1.)).xyz*.5+.5;
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+  float lit=0.;
+  for(int i=0;i<9;i++){
+    float t=(float(i)+jitter)/9.;
+    vec3 uv=mix(start,finish,t);
+    lit+=texture(depths,uv)*t;
+  }
+  return lit/4.5;
+}
 // 压缩过亮的雪面高光，在暖色的直射光下保留细节。
 vec3 whereBright(vec3 v){
   float m=max(max(v.r,v.g),v.b);
@@ -232,25 +276,48 @@ void main(){
   float grit=(grain3(p*17.)-.5)*(1.-smoothstep(.02,.16,footprint));
   float fracture=abs(layer+.27*coarse);
   float band=smoothstep(.015,.086,fracture);
-  float e=h+macro*.105+fine*.021;
-  float cliff=smoothstep(.09,.39,slope*slopePower+macro*.14+coarse*.16);
+  // 岩体按两种实际尺寸采样。远处由大块断层主导，贴近崖壁能看到颗粒和碎石。
+  const mat3 bedding=mat3(.906,.423,0.,-.423,.906,0.,0.,0.,1.);
+  vec3 weights=pow(abs(bedding*n),vec3(4.));
+  weights/=max(.0001,dot(weights,vec3(1.)));
+  vec3 stratum=bedding*p;
+  vec4 large=cliffAt(stratum*vec3(.021,.029,.021)+vec3(macro,coarse,macro)*.043,weights,0.);
+  vec4 small=cliffAt(stratum*.161+vec3(.34,.54,.73),weights,2.);
+  float strata=clamp((large.a-.303)*4.9,-.64,.68);
+  float chips=clamp((small.a-.615)*2.7,-.54,.63);
+  vec3 pasture=matAt(p.xz*.061,4.);
+  float turf=matAt(p.xz*.061,5.).r-.54;
+  float e=h+strata*.034+macro*.105+fine*.021;
+  float cliff=smoothstep(.09,.39,slope*slopePower+macro*.24+coarse*.20+strata*.125+chips*.13);
   float stone=max(cliff,smoothstep(rock-.065,rock+.09,e));
   // 雪会积在山脊和沟壑，陡峭朝阳的岩石仍然裸露。
   float shelter=dot(n,vec3(-.032,.12,.032))-.105;
   float snowLine=snow-.079+slopePower*(.148*slope-.7*shelter);
   // 狭长的积雪沟顺坡延伸，保留断续的风化岩层。
   float chute=ridges3(p*vec3(.18,.042,.17)+vec3(.12*p.y,0.,0.))-.5;
-  float drift=macro*.176+coarse*.146+layer*.067+crag*.038+chute*.33;
-  float cap=smoothstep(snowLine-.074,snowLine+.001,e+drift);
-  cap*=1.-smoothstep(.36,.71,slope*slopePower+coarse*.47+layer*.29+chute*.20);
+  float drift=clamp(strata*.146+chips*.083,-.155,.18)+macro*.226+coarse*.146+layer*.067+crag*.038+chute*.33;
+  // 深色岩层在陡壁形成纵向风化裂隙，较平缓的槽中保留断续积雪。
+  vec3 face=vec3(p.x+.17*p.y,p.y*.31,p.z-.26*p.y);
+  float seam=ridges3(face*.178+vec3(macro*.92,0.,macro*.77));
+  float crevice=1.-smoothstep(.01,.068,abs(seam-.42));
+  float flakes=smoothstep(.72,.94,e)*clamp(.075+.4*(.5-n.y),0.,.2);
+  float cap=smoothstep(snowLine-.051,snowLine+.012,e+drift+flakes*(seam-.55))*smoothstep(snow-.32,snow-.19,h);
+  cap*=1.-smoothstep(.36,.71,slope*slopePower+coarse*.47+layer*.29+chute*.20-.16*strata);
   vec3 meadow=mix(vec3(.17,.315,.125),vec3(.59,.56,.238),smoothstep(grass-.17,grass+.11,e+macro*.30));
-  meadow*=1.+macro*.53+coarse*.24+fine*.32+grit*.10;
+  meadow*=1.+macro*.68+coarse*.26+fine*.32+grit*.10;
+  meadow*=clamp(.99+(pasture.g-.378)*2.9+turf*1.35,.4,1.58);
+  meadow=mix(meadow,vec3(.274,.265,.204),smoothstep(.22,.57,pasture.b)*.57);
   float beach=1.-smoothstep(water+.05,water+peak*(ocean==1?.062:.024),p.y+macro*3.);
   meadow=mix(meadow,mix(vec3(.465,.414,.32),vec3(.87,.787,.599),float(ocean)),beach);
   vec3 rockColor=mix(vec3(.175,.188,.215),vec3(.635,.598,.54),
-    clamp(.37+macro*1.42+coarse*.73+layer*.48+band*.16+fine*.52+crag*.16+grit*.12,.025,1.));
+    clamp(.37+macro*1.22+coarse*.59+layer*.39+band*.16+fine*.52+crag*.16+grit*.12,.025,1.));
+  rockColor*=clamp(1.+strata*.83+chips*.64,.36,1.61);
+  float wet=1.-smoothstep(-.4,1.55,p.y-water+.73*macro+.44*strata);
+  rockColor*=1.-.38*wet;
+  rockColor*=1.-.39*crevice*smoothstep(.13,.61,slope);
+  cap*=1.-crevice*smoothstep(.14,.77,slope)*smoothstep(.04,.19,.95-h)*.63;
   vec3 albedo=mix(meadow,rockColor,stone);
-  albedo=mix(albedo,vec3(.876,.915,.969)+fine*.065,cap);
+  albedo=mix(albedo,vec3(.848,.898,.965)+fine*.065+vec3(.145*(seam-.5)),cap);
   albedo=mix(albedo,vec3(.065,.294,.326),smoothstep(.0,peak*.095,water-p.y));
   albedo*=vertexColor;
   // 表面梯度扰动仅用于着色，法线教学模式保留由高度差分得到的法线。
@@ -259,83 +326,37 @@ void main(){
   vec3 dp1=dFdx(p),dp2=dFdy(p),a=cross(dp2,n),b=cross(n,dp1);
   float det=dot(dp1,a);
   vec3 grad=(a*dFdx(micro)+b*dFdy(micro))*sign(det)/max(.00004,abs(det));
-  vec3 sn=normalize(n-grad*relief);
+  vec3 surfaceDetail=transpose(bedding)*(large.rgb*1.24+small.rgb*(.72+1.45*nearDetail));
+  surfaceDetail-=dot(surfaceDetail,n)*n;
+  vec3 sn=normalize(n-grad*relief*.75+surfaceDetail*stone*(1.-.81*cap));
   vec3 result=albedo;
   if(lighting==1){
     // 分开处理蓝色天光、暖色直射光和接触阴影，避免背光山坡变成纯黑色。
     float kd=max(0.,dot(sn,lightDir));
     float ks=kd>.0?pow(max(0.,dot(reflect(-lightDir,sn),v)),shine):0.;
-    vec3 fill=mix(vec3(.205,.324,.562),vec3(.555,.731,.958),day);
-    vec3 key=sunTint+moon*vec3(.19,.28,.43);
-    float shadow=visibility(p,max(0.,dot(n,lightDir)));
+    vec3 fill=mix(vec3(.249,.373,.607),vec3(.555,.731,.958),day);
+    vec3 key=sunTint+moon*vec3(.241,.35,.515);
+    float shadow=visibility(p,max(0.,dot(n,lightDir)))*cloudLight(p);
     float occlusion=1.-.61*texture(shoreAO,p.xz/extent+.5).r;
     if(forest==1)occlusion*=1.-.57*texture(canopyAO,p.xz/extent+.5).r;
-    float rough=mix(.02,.128,stone)+cap*.068;
-    float sky=.69+.31*sn.y;
+    float rough=mix(.02,.16,stone)+cap*.068+wet*.33;
+    float sky=.59+.41*sn.y;
     vec3 indirect=ambient*fill*sky+day*vec3(.025,.044,.053);
     result=albedo*indirect*occlusion+shadow*key*(albedo*diffuse*kd+specular*ks*rough)*mix(1.,occlusion,.42);
-    result+=vec3(.16,.087,.029)*day*pow(max(0.,dot(v,-sun)),4.)*(1.-n.y);
+    result+=vec3(.17,.091,.028)*day*pow(max(0.,dot(v,-sun)),6.)*(1.-n.y);
+    // 透过斜照层的暖光刻画山脊轮廓，渐入背阴雪坡的冷色环境光。
+    float rim=pow(clamp(1.-dot(n,v),0.,1.),4.);
+    result+=sunTint*rim*max(0.,dot(n,sun))*(.13+.23*cap)*shadow;
     result*=1.+.28*coarse;
     result=whereBright(result);
   }
-  outColor=vec4(air(result,p),1.);
+  vec3 shaded=air(result,p);
+  if(lighting==1){
+    float scatter=scattered(p);
+    float beams=(scatter-.57)*smoothstep(.0,.68,mist(p))*(.108+.34*pow(max(0.,dot(-v,sun)),5.));
+    shaded+=sunTint*beams;
+  }
+  outColor=vec4(shaded,1.);
 }`;
-const waterVs='#version 300 es\n'+common+`
-out vec3 p;
-void main(){
-  const ivec2 offsets[6]=ivec2[6](ivec2(0,0),ivec2(0,1),ivec2(1,0),ivec2(1,0),ivec2(0,1),ivec2(1,1));
-  int i=gl_VertexID/6;
-  vec2 q=((vec2(ivec2(i%120,i/120)+offsets[gl_VertexID%6])/120.)-.5)*extent;
-  // 海岛外圈的海面逐渐拉伸到远处，湖泊仍精确止于地形边界。
-  if(ocean==1)q+=sign(q)*pow(max(vec2(0.),abs(q)/extent-.36)/.14,vec2(3.))*2150.;
-  float dh=.082*sin(q.x*.18+q.y*.22+clockSec*1.5)+.05*sin(q.x*.48-q.y*.14-clockSec);
-  p=vec3(q.x,water+dh,q.y);gl_Position=vp*vec4(p,1.);
-}`;
-const waterFs='#version 300 es\n'+common+atmosphere+shade+`
-in vec3 p;
-uniform sampler2D mirrored;
-uniform highp sampler2D heightTex;
-uniform int reflectOn;
-uniform vec2 pixels;
-uniform float ice;
-out vec4 outColor;
-float bed(vec2 uv){
-  ivec2 n=textureSize(heightTex,0)-1;
-  vec2 cell=clamp(uv*vec2(n),vec2(0.),vec2(n)-.001);
-  ivec2 a=ivec2(floor(cell));
-  vec2 f=fract(cell);
-  return mix(mix(texelFetch(heightTex,a,0).r,texelFetch(heightTex,a+ivec2(1,0),0).r,f.x),
-             mix(texelFetch(heightTex,a+ivec2(0,1),0).r,texelFetch(heightTex,a+1,0).r,f.x),f.y);
-}
-void main(){
-  float depth=max(0.,water-bed(p.xz/extent+.5));
-  float farSea=ocean==1?smoothstep(.5,1.7,max(abs(p.x),abs(p.z))/extent):0.;
-  vec3 v=normalize(eye-p);
-  // 近处有细波，远处以横向的宽缓风纹为主。倒影不会被高频白噪声淹没。
-  float dist=length(eye-p);
-  float fade=1.-smoothstep(38.,375.,dist);
-  vec2 u=p.xz*vec2(.21,1.54);
-  float a=detail(u+clockSec*vec2(.37,.46))-.5;
-  float b=detail(u.yx*1.55-clockSec*vec2(.38,.30))-.5;
-  vec2 slope=vec2(a,b)*(.068+.067*fade)+vec2(cos(p.z*.22+p.x*.18+clockSec*1.5),cos(p.x*.48-p.z*.14-clockSec))*.006;
-  slope*=1.+.85*float(ocean);
-  vec3 n=normalize(vec3(slope.x,1.,slope.y));
-  vec3 r=reflect(-v,n);
-  vec3 refl;
-  if(reflectOn==1)refl=texture(mirrored,clamp(gl_FragCoord.xy/pixels+slope*vec2(.21,.37),.001,.999)).rgb;
-  else refl=skyColor(r);
-  float fresnel=.12+.88*pow(1.-max(0.,dot(n,v)),3.45);
-  vec3 shallow=mix(vec3(.216,.655,.56),vec3(.27,.82,.742),float(ocean));
-  vec3 deep=mix(vec3(.009,.307,.342),vec3(.014,.314,.438),float(ocean));
-  vec3 body=mix(shallow,deep,1.-exp(-.165*depth));
-  body=mix(body,vec3(.47,.77,.87),ice*.46);
-  body*=mix(vec3(.06,.17,.265),vec3(1.),day);
-  float highlight=max(dot(r,lightDir),0.);
-  float bright=pow(highlight,1120.)*3.5+pow(highlight,88.)*.13;
-  float foam=(1.-smoothstep(.0,.77,depth+a*.88))*smoothstep(-.09,.1,b+a);
-  float shadow=visibility(p,1.);
-  vec3 color=mix(body*(.72+.28*shadow),refl,fresnel)+bright*(sunTint+moon*.19)*shadow+foam*.086*(day+.08);
-  outColor=vec4(mix(mix(color,air(color,p),1.-fresnel),horizon,farSea),.36+.64*smoothstep(.0,2.9,depth));
-}`;
-return {common,shade,ridgeVs,ridgeFs,skyVs,skyFs,landVs,landFs,shadowVs,shadowFs,waterVs,waterFs};
+return {common,shade,atmosphere,ridgeVs,ridgeFs,skyVs,skyFs,landVs,landFs,shadowVs,shadowFs};
 })();

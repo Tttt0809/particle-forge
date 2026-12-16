@@ -104,6 +104,8 @@ class LandscapeRenderer{
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,field);
     gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    this.materials=new AlpineMaterials(gl);
+    this.lens=new Lens(gl,program);
     this.grove=new AlpineForest(gl,program);
     this.detail=new AlpineDetail(gl,program);
     gl.bindVertexArray(null);
@@ -135,6 +137,7 @@ class LandscapeRenderer{
   }
   forest(t,s){
     this.grove.rebuild(t,s);
+    t.trees=this.grove.data;
     this.treeCount=this.grove.count;
     this.detail.rebuild(t,s);
   }
@@ -143,7 +146,7 @@ class LandscapeRenderer{
     gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);
     if(s.mode===4){gl.clearColor(.022,.055,.084,1);gl.clear(gl.COLOR_BUFFER_BIT)}
-    else{this.sky(u);gl.drawArrays(gl.TRIANGLES,0,3)}
+
     gl.enable(gl.DEPTH_TEST);this.land(u);
     if(s.mode===4){
       // 先只写深度，防止近山遮挡的背面网格透出来干扰课堂观察。
@@ -161,6 +164,11 @@ class LandscapeRenderer{
       if(s.forest&&this.treeCount)this.grove.draw(u,s,mirror);
       this.detail.draw(u,s,mirror);
     }
+    // 先绘制不透明几何，再绘制远平面的天空。深度测试让被山体挡住的天空跳过云层积分。
+    if(s.mode!==4){
+      gl.bindVertexArray(null);gl.depthMask(false);this.sky(u);
+      gl.drawArrays(gl.TRIANGLES,0,3);gl.depthMask(true);
+    }
     return stats;
   }
   render(s,cam,clockSec){
@@ -176,7 +184,7 @@ class LandscapeRenderer{
       forwardV:[-view[2],-view[6],-view[10]],rightV:[view[0]/projection[0],view[4]/projection[0],view[8]/projection[0]],
       upV:[view[1]/projection[5],view[5]/projection[5],view[9]/projection[5]],extent:s.size,peak:s.maxHeight,
       lowFog:s.valley?s.lowFog:0,ice:s.preset===5?1:0,ocean:s.preset===4?1:0,reflectOn:+s.reflections,shadows:+(s.shadows&&s.lighting),
-      pixels:[w,h],reflection:0,grain:0,depths:1,mirrored:2,heightTex:3,shoreAO:4,canopyAO:7,volume:8};
+      pixels:[w,h],reflection:0,grain:0,depths:1,mirrored:2,heightTex:3,shoreAO:4,canopyAO:7,volume:8,surface:9};
     // 地形和太阳未变化时，阴影直接复用，省去额外的深度绘制。
     const key=[s.time.toFixed(2),s.azimuth,s.forest,s.water,s.rock,s.snow].join('/');
     if(u.shadows&&s.mode===0&&this.shadowKey!==key){
@@ -204,6 +212,7 @@ class LandscapeRenderer{
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       gl.drawArrays(gl.TRIANGLES,0,120*120*6);gl.disable(gl.BLEND);
     }
+    if(s.mode===0 && !this.skipLens)this.lens.finish(u,w,h);
     return stats;
   }
 }

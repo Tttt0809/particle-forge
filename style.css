@@ -117,3 +117,53 @@ footer button svg{width:18px}
  .logo svg{display:none}.location{font-size:11px}
 }
 @media(max-height:480px){.map,#stats{display:none}#panel{max-height:calc(100% - 103px)}.shortcuts{top:10px}#popup{max-height:62vh}}
+
+/* 课堂演示与普通参数编辑共用画布。只保留标题、声音开关和底部的讲解条。 */
+#hud.teaching :is(footer,.map,#stats,#panel,#popup),
+#hud.teaching .shortcuts button:not(#classroom,#sound){display:none}
+#hud.teaching #classroom{width:auto;padding:0 12px}
+#hud.teaching #classroom:after{content:"退出课堂  K";font-size:14px}
+#hud.teaching.silent{background:none}
+#hud.teaching.silent>*{visibility:hidden}
+#lesson{width:min(860px,calc(100% - var(--gap)*2));left:50%;bottom:var(--gap);transform:translateX(-50%);background:#081d26df;padding:11px 14px 9px}
+.lessonNote{display:flex;align-items:center;gap:17px}
+.lessonText{min-width:0;flex:1;line-height:1.45}
+#lessonTitle{font-size:19px;font-weight:600;letter-spacing:.5px}
+#lessonCount{font-size:13px;color:var(--a);margin-right:11px;font-variant-numeric:tabular-nums}
+#lessonCaption{margin:2px 0 0;color:#e1edf4;font-size:16px}
+.lessonNote button{width:42px;height:42px;flex-shrink:0;border:1px solid #ddfff433;background:#c2eadd12}
+.lessonNote button:hover{background:#e4fff62c}
+.lessonNote button:disabled{opacity:.25;cursor:default}
+.lessonNote button svg{width:22px;height:22px}
+#lessonPrev svg{transform:rotate(180deg)}
+#lessonNext{background:var(--a);color:#0e322d}
+#lessonNext:hover{background:#dbfff3}
+#lessonNext.finish svg{display:none}
+#lessonNext.finish:after{content:"结束";font-weight:600}
+#lessonChapters{margin-top:10px;display:flex;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+#lessonChapters button{flex:1;min-width:0;height:31px;gap:8px;font-size:15px;color:#dae4e9;border-radius:8px;padding:0}
+#lessonChapters button[aria-pressed=true]{color:var(--a);background:#97edcc26}
+#lessonChapters small{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums}
+@media(min-width:1550px){
+ #lesson{width:min(1020px,80vw);padding:16px 19px 12px}
+ #lessonCaption{font-size:19px}#lessonTitle{font-size:22px}#lessonChapters button{font-size:17px;height:36px}
+}
+@media(max-width:680px){
+ #lesson{padding:9px 9px 7px}
+ .lessonNote{gap:9px}.lessonNote button{width:35px;height:38px}
+ #lessonTitle{font-size:16px}#lessonCaption{font-size:14px}
+ #lessonCount{font-size:11px;margin-right:6px}
+ #lessonChapters{gap:2px;margin-top:7px;padding-top:5px}
+ #lessonChapters button{font-size:13px}#lessonChapters small{display:none}
+ #hud.teaching #classroom{padding:0 7px}
+ #hud.teaching #classroom:after{font-size:12px;content:"退出课堂"}
+}
+@media(max-width:335px){.shortcuts button{width:26px}#lessonChapters button{font-size:12px}}
+@media(max-height:480px){
+ #lesson{padding:5px 10px;bottom:9px}
+ #lessonCount{font-size:11px}
+ #lessonTitle,#lessonCaption{display:inline;font-size:14px}
+ #lessonTitle{margin-right:10px}
+ #lessonChapters{margin-top:4px;padding-top:4px}
+ #lessonChapters button{font-size:13px;height:26px}
+}

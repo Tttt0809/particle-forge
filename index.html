@@ -23,6 +23,7 @@
   <button id="home" title="回到初始视角" data-icon="home"></button>
   <button id="overview" title="俯瞰全图" data-icon="map"></button>
   <button id="sound" title="开启环境音" data-icon="mute"></button>
+  <button id="classroom" title="课堂演示 (K)" aria-pressed="false" data-icon="projector"></button>
   <button id="help" title="操作指南" data-icon="keyboard"></button>
   <button id="toggle" title="展开或收起参数" data-icon="sliders"></button>
  </nav>
@@ -45,13 +46,36 @@
   <button id="reset" title="恢复默认"><span data-icon="reset"></span>恢复默认</button>
   <button id="photo" title="保存截图 (P)"><span data-icon="camera"></span>保存截图</button>
  </footer>
+ <section id="lesson" class="glass" aria-label="课堂演示" hidden>
+  <div class="lessonNote">
+   <button id="lessonPrev" title="上一步 (←)" data-icon="arrow"></button>
+   <div class="lessonText" aria-live="polite">
+    <span id="lessonCount"></span><strong id="lessonTitle"></strong>
+    <p id="lessonCaption"></p>
+   </div>
+   <button id="lessonNext" title="下一步 (→)" data-icon="arrow"></button>
+  </div>
+  <nav id="lessonChapters" aria-label="跳转到章节"></nav>
+ </section>
  <section id="popup" class="glass" hidden><div class="caption"><span id="popupTitle"></span><button id="close" title="关闭" data-icon="close"></button></div><div id="popupBody"></div></section>
  <div id="toast" role="status" hidden></div>
 </div>
 <div id="warning" hidden></div>
-<script src="noise.js"></script><script src="terrain.js"></script><script src="lod.js"></script>
-<script src="camera.js"></script><script src="audio.js"></script><script src="shaders.js"></script>
-<script src="forest.js"></script><script src="foreground.js"></script>
-<script src="render.js"></script><script src="ui.js"></script><script src="main.js"></script>
+<script src="noise.js"></script>
+<script src="terrain.js"></script>
+<script src="lod.js"></script>
+<script src="camera.js"></script>
+<script src="audio.js"></script>
+<script src="shaders.js"></script>
+<script src="textures.js"></script>
+<script src="materials.js"></script>
+<script src="water.js"></script>
+<script src="cinema.js"></script>
+<script src="forest.js"></script>
+<script src="foreground.js"></script>
+<script src="render.js"></script>
+<script src="classroom.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
 </body>
 </html>

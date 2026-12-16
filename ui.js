@@ -2,6 +2,8 @@
 (()=>{
 const $=id=>document.getElementById(id);
 const paths={
+  projector:'M2 4h20M4 4v12h16V4m-8 12v5M8 22l4-3 4 3M8 12l3-3 2 2 3-3',
+  arrow:'M4 12h16m-7-7 7 7-7 7',
   pin:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   home:'m3 10 9-7 9 7v11h-6v-7H9v7H3z',
   map:'m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
@@ -74,6 +76,7 @@ class WorldUI{
     document.querySelectorAll('[data-icon]').forEach(e=>{
       e.innerHTML=icon(e.dataset.icon);if(e.title)e.setAttribute('aria-label',e.title);
     });
+    this.lesson=new Classroom(this);
     this.small=matchMedia('(max-width:850px)').matches;
     $('hud').classList.add('folded');
     const click=(id,fn)=>$(id).onclick=fn;
@@ -109,7 +112,7 @@ class WorldUI{
     };
     click('close',()=>this.close());
     click('help',()=>this.popup('help','操作指南',
-      '<p>单击画面锁定鼠标，移动鼠标环视，Esc 释放。也可以按住左键拖动。</p><p>W / A / S / D　前后左右飞行<br>空格上升 · Shift 下降 · Ctrl 加速<br>滚轮调整速度 · F 自动航拍</p><p>R 生成新世界 · T 昼夜循环<br>H 隐藏或恢复界面 · P 保存截图</p><p>点击右下角 FPS 展开实时统计。更换显示模式时会隐藏水面与植被，方便观察网格。</p>'));
+      '<p>单击画面锁定鼠标，移动鼠标环视，Esc 释放。也可以按住左键拖动。</p><p>W / A / S / D　前后左右飞行<br>空格上升 · Shift 下降 · Ctrl 加速<br>滚轮调整速度 · F 自动航拍</p><p>R 生成新世界 · T 昼夜循环<br>H 隐藏或恢复界面 · P 保存截图</p><p>K 进入课堂演示，再按 K 返回原场景。按 1–7 跳转章节，按 ← 或 → 逐步对照。课堂里也可以按 H 隐藏界面。</p><p>点击右下角 FPS 展开实时统计。更换显示模式时会隐藏水面与植被，方便观察网格。</p>'));
     click('presets',()=>{
       this.popup('presets','地貌预设','<div class="choices">'+app.names.map((v,i)=>'<button data-preset="'+i+'" class="'+(i===s.preset?'active':'')+'"><small>0'+(i+1)+'</small>'+v+'</button>').join('')+'</div>');
       document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>this.action(()=>app.choose(+b.dataset.preset)));
@@ -216,6 +219,7 @@ class WorldUI{
     this.updateTour();
     if(now-this.lastUI<85||$('hud').hidden)return;
     this.lastUI=now;
+    this.lesson.frame();
     const {s,cam,stats,terrain:t,fps,elapsed}=this.app;
     document.querySelectorAll('[data-param="time"]').forEach(i=>refresh(i,s));
     $('timeText').textContent=hour(s.time);$('clock').title='时间控制 · '+hour(s.time);

@@ -30,31 +30,49 @@ function twigs(){
       const nx=j*19+2,ny=10*Math.sin(j*.26)+5*r();
       line(x,y,nx,ny,7-j*.24,128+30*r(),252);x=nx;y=ny;
     }
-    const shoots=birch?27:26;
+    // 控制分枝之间的空隙。即使缩至几个像素，也能看出互相错开的轮廓。
+    const shoots=birch?14:17;
     for(let j=0;j<shoots;j++){
-      const t=(j+r())/shoots,sign=(j%2)*2-1;
-      const x=(birch?174:52)+(birch?256:386)*t,y=10*Math.sin((x-2)*.26/19);
-      const reach=(.47+.53*r())*(.54+.46*Math.sin(.2+t*3.3));
-      const dx=22+60*reach*(1-.35*t),dy=sign*(11+84*reach)*(1-.34*t);
-      line(x,y,x+dx,y+dy,2.9,99+65*t,160);
-      for(let k=0;k<16;k++){
-        const f=birch?.28+.72*(k+r())/16:(k+r())/16,tx=x+dx*f,ty=y+dy*f+4*Math.sin(f*6);
-        const l=(7+31*r())*(1-.35*f);
-        const angle=Math.atan2(dy,dx)+((k%2)-.5)*(1.18+r());
-        const ax=Math.cos(angle)*l,ay=Math.sin(angle)*l,bright=87+48*t+56*f+35*r();
-        if(birch){
-          // 一簇白桦叶中既有透光的嫩叶，也有背光的小叶。
-          for(let k=0;k<3;k++){
-            c.beginPath();
-            c.ellipse(tx+ax*r(),ty+ay*r(),3+r()*7,2+r()*5,angle+1.2*r(),0,TAU);
-            c.fillStyle='rgb('+Math.floor(bright+36*r())+',0,0)';c.fill();
+      const t=(j+r()*.88)/shoots,sign=(j%2)*2-1;
+      const x=(birch?104:41)+(birch?332:389)*t,y=10*Math.sin((x-2)*.26/19);
+      const reach=(.54+.46*r())*(1.-.69*t*t);
+      const dx=28+(birch?66:54)*reach,dy=sign*(13+82*reach);
+      const base=82+43*t+28*r();
+      const bend=(r()-.5)*14;
+      for(let k=0;k<4;k++){
+        const u=k*.25,v=u+.25;
+        line(x+u*dx,y+u*dy+bend*Math.sin(u*Math.PI),
+             x+v*dx,y+v*dy+bend*Math.sin(v*Math.PI),2.5-u*1.7,base,238);
+      }
+      if(birch){
+        // 侧脉末端的小叶分别向两侧展开，叶片朝向、大小与透光率彼此独立。
+        for(let k=0;k<10;k++){
+          const f=(k+.45+.55*r())*.10;
+          const tx=x+dx*f,ty=y+dy*f+bend*Math.sin(f*Math.PI);
+          const a=Math.atan2(dy,dx)+(k%2?1:-1)*(.68+.71*r());
+          const b=9+14*r(),px=tx+Math.cos(a)*b,py=ty+Math.sin(a)*b;
+          line(tx,ty,px,py,1.3,base,201);
+          for(let h=0;h<3;h++){
+            const angle=a+(h-1)*(.42+1.52*r()),g=base*.63+28*f+115*r();
+            const size=4+5.5*r();
+            c.save();c.translate(px,py);c.rotate(angle);c.beginPath();
+            c.moveTo(0,0);c.bezierCurveTo(1,-size*.75,size,-size*.91,1.8*size,0);
+            c.bezierCurveTo(size,size*.76,1,size*.83,0,0);
+            c.fillStyle='rgb('+Math.floor(g)+',0,0)';c.fill();c.restore();
           }
-        }else{
-          line(tx,ty,tx+ax,ty+ay,3.5,bright*.76);
-          for(let n=0;n<9;n++){
-            const h=(n+r())/9,px=tx+h*ax,py=ty+h*ay;
-            const a=angle+(n%2===1?1:-1)*(.25+.79*r()),len=6+r()*14;
-            line(px,py,px+Math.cos(a)*len,py+Math.sin(a)*len,1.15+r(),bright+33*r());
+        }
+      }else{
+        // 针束沿细枝两侧生长，内暗外亮。缩短靠近主枝的针，避免整片糊成扇面。
+        for(let k=0;k<11;k++){
+          const f=(k+r()*.75)/11,tx=x+dx*f,ty=y+dy*f+bend*Math.sin(f*Math.PI);
+          const l=(11+29*r())*(1-.23*f);
+          const angle=Math.atan2(dy,dx)+(k%2?1:-1)*(.36+.74*r());
+          const ax=Math.cos(angle)*l,ay=Math.sin(angle)*l,bright=base+41*f+36*r();
+          line(tx,ty,tx+ax,ty+ay,2.25,bright*.69);
+          for(let n=0;n<8;n++){
+            const h=(n+r())/8,px=tx+h*ax,py=ty+h*ay;
+            const a=angle+(n%2===1?1:-1)*(.41+.88*r()),len=5+r()*11;
+            line(px,py,px+Math.cos(a)*len,py+Math.sin(a)*len,1.52+.96*r(),bright+42*r());
           }
         }
       }
@@ -94,14 +112,16 @@ function specimen(type){
   }
   function spray(x,y,z,a,l,tip,width,angle){
     const dx=Math.cos(a),dz=Math.sin(a),s=Math.sin(angle),c=Math.cos(angle);
-    const k=(.64+.49*r())*(.71+.29*y),tile=birch?3:Math.floor(r()*3);
+    const k=(birch?.38+.72*r():.64+.49*r())*(.71+.29*y),tile=birch?3:Math.floor(r()*3);
     const start=vertices.length/6;
-    for(let u=0;u<=1;u++)for(let v=0;v<=1;v++){
-      const w=(2*v-1)*(.46+.54*u)*width;
-      vertex(x+dx*l*u-dz*w*c,y+tip*u+w*s,z+dz*l*u+dx*w*c,
-        u,(tile+v)/4,k*(u===0?.68:1));
+    // 主枝中部受重力轻微下垂，末梢翘起，沿长度分两段构造弧形。
+    for(let u=0;u<=1;u+=.5)for(let v=0;v<=1;v++){
+      const w=(2*v-1)*(.75+.37*u)*width;
+      const sag=(birch?.17:-.104)*4*u*(1-u)*l;
+      vertex(x+dx*l*u-dz*w*c,y+tip*u+w*s+sag,z+dz*l*u+dx*w*c,
+        u,(tile+v)/4,k*(.74+.26*u));
     }
-    quad(start);
+    quad(start);quad(start+2);
   }
   if(birch){
     // 白桦的主枝向斜上方分叉，向外再分出疏密不同、末梢下垂的叶簇。
@@ -112,13 +132,14 @@ function specimen(type){
       const length=(.116+.068*r())*Math.pow(Math.sin(.75+t*2.33),.71);
       const tip=Math.min((1-y)*.87,(.096+.103*r())*(1-.44*t));
       a+=2.4+(r()-.5)*.92;
-      spray(stem(y),y,0,a,length,tip,.052,.61);
+      spray(stem(y),y,0,a,length,tip,.064,.61);
       for(let j=0;j<4;j++){
         const f=.36+.62*r(),x=stem(y)+Math.cos(a)*length*f,z=Math.sin(a)*length*f;
         const yy=y+tip*f;
         const l=(.058+.079*r())*(1-.4*t),side=a+(j%2===0?-1:1)*(.36+1.09*r());
-        const bend=(r()-.62)*.127+.031*t;
-        spray(x,yy,z,side,l,bend,l*.68,(-.5+r())*2.92);
+        // 小枝越过树冠边缘后自然下垂。缩短单簇长度，避免在逆光下连成整排亮条。
+        const bend=(r()-.72)*.112+.029*t;
+        spray(x,yy,z,side,l*.85,bend,l*.47,(-.5+r())*2.92);
       }
     }
   }else{
@@ -128,15 +149,15 @@ function specimen(type){
     for(let i=0;i<rings;i++){
       const t=(i+.47*r())/rings,y=skirt+(.995-skirt)*t;
       const rad=(fir?.16:.201)*Math.pow(1-t,fir?.68:.57)*(.81+.19*Math.sin(.17+t*3.6));
-      const count=6+Math.floor(r()*3)-(t>.84?2:0);
+      const count=7+Math.floor(r()*3)-(t>.84?2:0);
       spin+=2.4+r();
       for(let j=0;j<count;j++){
         if(r()<.081)continue;
         const a=spin+(j+.61*r())*TAU/count,yy=y+(r()-.5)*.058;
         const l=rad*(.53+.75*r());
         const tip=(.63*t-.55+.51*r())*l+.005;
-        spray(stem(yy),yy,0,a,l,tip,l*.33,.33+.93*r());
-        spray(stem(yy),yy,0,a-.15+.3*r(),l*(.78+.26*r()),tip+.019*(r()-.5),l*.34,-.29-.91*r());
+        spray(stem(yy),yy,0,a,l,tip,l*.35,.24+1.04*r());
+        spray(stem(yy),yy,0,a-.15+.3*r(),l*(.78+.26*r()),tip+.019*(r()-.5),l*.37,-.23-1.14*r());
       }
     }
   }
@@ -154,9 +175,12 @@ uniform sampler2D twigs;
 in vec3 leaf;
 vec4 branch(){
   if(leaf.x<0.)return vec4(leaf.z,1.,0.,1.);
-  vec4 t=texture(twigs,leaf.xy);
-  if(t.a<.24)discard;
-  return vec4(t.r*leaf.z/t.a,t.g/t.a,0.,t.a);
+  vec4 t=texture(twigs,leaf.xy,-.36);
+  // 细针缩到像素以下时，逐渐补偿多级过滤带来的透明度损失。
+  float dist=smoothstep(.002,.026,fwidth(leaf.x)+fwidth(leaf.y));
+  float alpha=t.a*(1.+.36*dist);
+  if(alpha<.204)discard;
+  return vec4(t.r*leaf.z/t.a,t.g/t.a,0.,alpha);
 }
 `;
 // 图集中同时保存明暗、材质和沿视线方向的深度。远景的法线和受光位置
@@ -267,12 +291,12 @@ void main(){
   // 林冠内部遮光偏冷，针叶外梢和初秋的桦叶透出暖色。
   vec3 pine=mix(vec3(.077,.168,.142),vec3(.259,.34,.158),warmth);
   pine=mix(pine,pine*vec3(1.34,1.24,.93),edge*edge);
-  vec3 gold=mix(vec3(.54,.251,.057),vec3(.87,.677,.134),warmth);
-  vec3 bark=mix(vec3(.245,.156,.104),vec3(.65,.625,.566),birch);
+  vec3 gold=mix(vec3(.503,.276,.088),vec3(.814,.694,.18),warmth);
+  vec3 bark=mix(vec3(.216,.161,.136),vec3(.65,.625,.566),birch);
 #ifdef CLOSE
-  float grainB=noise2(point.xz*27.+point.y*vec2(.36,2.));
+  float grainB=detail(point.xz*18.+point.y*vec2(.36,2.));
   float stripes=noise2(point.xz*2.8+point.y*vec2(.61,19.));
-  bark*=.7+.46*grainB+.17*stripes;
+  bark*=.36+.89*grainB+.27*stripes;
   bark*=1.-birch*.75*smoothstep(.64,.79,stripes);
 #endif
   vec3 color=mix(mix(pine,gold,birch),bark,t.g);
@@ -288,12 +312,14 @@ void main(){
     vec3 direct=sunTint+moon*vec3(.19,.28,.43);
     vec3 fill=mix(vec3(.154,.242,.41),vec3(.79,.92,1.12),day);
     vec3 through=mix(vec3(.34,.31,.085),vec3(.57,.338,.073),birch);
+    exposure*=mix(1.,.66+.42*edge,birch);
     color=color*exposure*(.065+ambient*fill)+direct*diffuse*shadow*
       (color*key*exposure*1.24+through*transmit*(.14+.69*edge));
   }else color*=exposure;
   // 高亮的桦叶逐渐压暗，保留逆光边缘的橙金色和细节。
-  color/=1.+birch*.49*max(0.,max(color.r,color.g)-.48);
-  float opacity=coverage==1?smoothstep(.24,.64,t.a):1.;
+  color/=1.+birch*.83*max(0.,max(color.r,color.g)-.47);
+  color.g+=birch*color.r*.11*(1.-t.g);
+  float opacity=coverage==1?smoothstep(.17,.595,t.a):1.;
   col=vec4(air(color,point),opacity);
 }
 `;
@@ -384,6 +410,9 @@ class AlpineForest{
     this.twigs=texture(512,1024,6);
     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,512,1024,gl.RGBA,gl.UNSIGNED_BYTE,twigs());
     gl.generateMipmap(gl.TEXTURE_2D);
+    const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
+    if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+      Math.min(2,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     this.crowns=texture(1024,1536,6);
     const viewport=gl.getParameter(gl.VIEWPORT),fb=gl.getParameter(gl.FRAMEBUFFER_BINDING);
     const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer();

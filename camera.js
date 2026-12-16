@@ -37,11 +37,20 @@
       const s=(this.size||1024)/1024,h=this.settings.maxHeight||180;
       // 默认机位从山肩俯视湖湾。手动调高水位后同样不会落入水下。
       const alpine=this.settings.preset===0;
-      this.pos=alpine?[0,Math.max(.46*h,this.settings.water+29),283*s]:
+      this.pos=alpine?[-73*s,Math.max(.45*h,this.settings.water+29),273*s]:
         [0,Math.max(h*2/3,this.settings.water+44),340*s];
       this.constrain();
-      this.yaw=0;
-      this.pitch=alpine?Math.atan2(h*.35-this.pos[1],390*s):Math.atan2(Math.max(h*.44,this.settings.water+7)-this.pos[1],440*s);
+      if(alpine&&this.terrain.trees&&this.settings.forest){
+        // 任意种子都检查机位前方的树梢，必要时抬高观察点。
+        const trees=this.terrain.trees;
+        for(let i=0;i<trees.length;i+=8){
+          const dx=trees[i]-this.pos[0],dz=this.pos[2]-trees[i+2];
+          if(dz>-3&&dz<15&&Math.abs(dx-.165*dz)<.32*Math.max(dz,0)+3)
+            this.pos[1]=Math.max(this.pos[1],trees[i+1]+trees[i+3]+1.7);
+        }
+      }
+      this.yaw=alpine?.165:0;
+      this.pitch=alpine?Math.atan2(h*.294-this.pos[1],390*s):Math.atan2(Math.max(h*.44,this.settings.water+7)-this.pos[1],440*s);
     }
     overview(){
       this.stop();
@@ -203,114 +212,185 @@
       this.route=this.planTour();this.tour=true;this.elapsed=0;this.follow();return true;
     }
     planTour(){
-      const terrain=this.terrain,w=this.settings.water,m=this.settings.maxHeight;
-      const s=this.size/1024,edge=this.limit;
-      const xz=v=>clamp(v,-edge,edge);
-      const peak=terrain.peak||[0,m,-270*s];
-      // 沿河谷的不同横截面挑选低地，优先接近原有河道并避开陡坡。
-      function valley(z,preferred){
-        let best=Infinity,x=0;
-        for(let i=-150;i<=150;i+=5){
-          const h=terrain.heightAt(i*s,z*s);
-          const cost=Math.max(0,h-w)*3+.20*(h-w)+.072*Math.abs(i-preferred);
-          if(cost<best){x=i*s;best=cost}
+      const t=this.terrain,s=this.settings,w=s.water,m=s.maxHeight;
+      const scale=t.size/1024,edge=this.limit/scale,rad=PI/180;
+      const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+      // 水平方向统一在 1024 的参考尺度里构图，最后再变回真实世界坐标。
+      const h=(x,z)=>this.ground(x*scale,z*scale);
+      const peak=t.peak||[0,m,-230*scale];
+      const px=peak[0]/scale,pz=peak[2]/scale,py=Math.max(peak[1],w+4);
+
+      // 将渲染器的树木实例按水平坐标分桶，提前检查未来航线，避免视线被树冠突然挡住。
+      const tops=new Float32Array(256*256);
+      if(s.forest&&t.trees){
+        const trees=t.trees;
+        for(let i=0;i<trees.length;i+=8){
+          const u=Math.floor(trees[i]/scale/4+128),v=Math.floor(trees[i+2]/scale/4+128);
+          const k=u+v*256;
+          tops[k]=Math.max(tops[k],trees[i+1]+trees[i+3]);
         }
-        return x;
+      }
+      const crown=(x,z)=>{
+        const k=Math.floor(x/4+128)+Math.floor(z/4+128)*256;
+        let top=0;
+        for(let i=-256;i<=256;i+=256)for(let j=-1;j<=1;j++)top=Math.max(top,tops[k+i+j]);
+        return top;
+      };
+      // 在两岸开阔的草坡上找起飞点，优先选择朝湖面缓降、前方可见山脊的林间空地。
+      let start=Infinity,ax=64,az=318;
+      for(let x=-156;x<=156;x+=6)for(let z=282;z<=366;z+=6){
+        const y=h(x,z);
+        let cost=Math.abs(x-68)*.049+Math.abs(z-318)*.035+Math.abs(y-m*.36)*.08;
+        if(y<w+4||y>m*((s.rock||.57)-.04))cost+=24;
+        for(let d=-16;d<=36;d+=4){
+          const u=x-d*x*.004,v=z-d;
+          const rise=h(u,v)-y;
+          cost+=Math.abs(rise+d*.09)*.16+Math.max(0,rise-.2*Math.abs(d));
+          cost+=Math.max(0,crown(u,v)-y-Math.abs(d)*.16)*.38;
+        }
+        cost+=Math.abs(h(x-4,z)-h(x+4,z))*.54;
+        if(cost<start){start=cost;ax=x;az=z}
+      }
+      // 逐个横截面选低地。上一段位置也参与打分，避免相机在两条支谷间横跳。
+      let last=ax*.32;
+      function channel(z,prefer){
+        let cost=Infinity,x=last;
+        for(let i=-148;i<=148;i+=4){
+          if(Math.abs(i-last)>44)continue;
+          const y=t.heightAt(i*scale,z*scale);
+          const test=Math.max(0,y-w+2)*1.7+.098*Math.abs(i-prefer)+.062*Math.abs(i-last)
+            +.026*(y-w)+.6*Math.max(0,crown(i,z)-w);
+          if(test<cost){x=i;cost=test}
+        }
+        last=x;return x;
       }
       const track=[];
-      // 轨迹点为 [相机x, 相对陆地或水面的净高, 相机z, 瞄准点x,y,z]。
-      const put=(x,h,z,tx,ty,tz)=>track.push([xz(x),h,xz(z),tx,ty,tz]);
-      function approach(x,h,z,tx,ty,tz){put(x*s,h,z*s,tx*s,ty,tz*s)}
-      // 镜头一，丘陵起飞。每段五个区间，共 30 个控制点。
-      const low=Math.max(m*.46,w+12);
-      approach(-45,5,300,-36,low,-98);
-      approach(-54,14,280,-30,low,-106);
-      approach(-67,32,251,-24,low,-113);
-      approach(-51,39,218,-16,low,-126);
-      approach(-23,20,182,-10,w+16,-132);
-      // 镜头二，贴近水面；镜头三，沿谷地穿过两侧山壁。
-      const rows=[148,112,76,39,4,-29,-61,-90,-114,-137,-157];
-      const river=rows.map((z,i)=>valley(z,[-5,-14,-33,-25,-4,12,16,8,-8,-18,-28][i]));
+      // 控制点依次保存位置、偏航角和俯仰角。每段五个样条区间，持续 13 秒。
+      function put(x,y,z,yaw,pitch){
+        track.push([clamp(x,-edge,edge),y,clamp(z,-edge,edge),yaw*rad,pitch*rad]);
+      }
+      const dawn=clamp(-ax*.18,-23,23);
+      const y0=h(ax,az),rise=Math.max(y0+17,m*.48,w+28);
+      // ① 刚越过草尖时略向下看，抬升后让湖汊从林梢后面显现。
+      put(ax,y0+3.3,az,dawn,-4);
+      put(ax*.9,y0+5,az-19,dawn,-1);
+      put(ax*.74,rise,az-48,dawn*.88,-3);
+      put(ax*.52,rise+3,az-79,dawn*.79,-5.2);
+      put(ax*.29,mix(rise,w,.43),az-111,dawn*.64,-4.4);
+      // ② 飞越水面的小岛，③ 贴着湖岸切入狭谷，开始沿山脊抬升。
+      const rows=[164,133,101,66,34,5,-21,-48,-72,-94];
+      const river=rows.map((z,i)=>channel(z,[6,-7,-15,-20,-12,4,26,45,49,52][i]));
+      const exitX=s.preset===2?channel(-178,0):river[9];
       for(let i=0;i<10;i++){
-        const j=Math.min(10,i+3),height=[7,4.7,4,4,5.2,8,12,14,20,27][i];
-        put(river[i],height,rows[i]*s,river[j],w+height*.72,(rows[j]-18)*s);
+        const j=Math.min(i+3,9),heading=Math.atan2(river[j]-river[i],Math.max(45,rows[i]-rows[j]))/rad;
+        const lift=[10,4.8,3.8,4,5,8,13,24,43,62][i];
+        const approach=mix([-10,-8,-3,6,18,22,18,8,0,0][i],heading,.32);
+        // 狭长峡湾的谷口可能偏向侧面，提前对准出口。
+        const yaw=s.preset===2?mix(approach,Math.atan2(exitX-river[i],178+rows[i])/rad,ease(i/9)):approach;
+        put(river[i],w+(i<6?lift:lift*m/180),rows[i],yaw,[2.5,5.5,5,3,5,6,7,7,7,5][i]);
       }
-      // 镜头四，向当前世界最高峰的山脊爬升。靠近边界的峰顶向内偏移环绕中心。
-      const radius=122*s,cx=clamp(peak[0],-edge+radius,edge-radius);
-      const cz=clamp(peak[2],-edge+radius,edge-radius);
-      const side=cx>0?1:-1;
-      const focus=[mix(cx,peak[0],.55),Math.max(w+6,peak[1]*.89),mix(cz,peak[2],.55)];
-      const orbit=a=>[cx+side*radius*Math.sin(a),cz+radius*Math.cos(a)];
-      const first=orbit(1.92);
-      for(let i=0;i<5;i++){
-        const q=i/5,k=ease(Math.min(1,q*1.7));
-        const x=mix(river[10],first[0],q),z=mix(-157*s,first[1],q);
-        const clearance=Math.max(28,mix(w+34,peak[1]+36,q)-this.ground(x,z));
-        put(x,clearance,z,mix(river[10],focus[0],k),mix(w+26,focus[1],k),mix(-246*s,focus[2],k));
+      // ④ 从谷内沿最高峰的一侧爬升。转弯前就开始抬头，让出山顶与天空。
+      // 峰顶靠近边界时，绕行弧线向地图中心收缩，避免镜头越过边界。
+      const side=px<river[9]?1:-1;
+      const angle=Math.min(155,Math.acos(clamp((-edge+14-pz)/138,-1,.47))/rad);
+      const offset=clamp((river[9]-px)*side,70,145);
+      const span=clamp(py-w,48,300);
+      const focus=(x,y,z,amount)=>{
+        const dx=px-x,dz=z-pz;
+        const yaw=Math.atan2(dx,dz)/rad;
+        const pitch=Math.atan2(py-y,Math.hypot(dx,dz)*scale)/rad;
+        return [yaw,clamp(pitch-9*amount,-26,9)];
+      };
+      for(let i=0;i<=5;i++){
+        const a=i/5,b=(.5-.5*Math.cos(PI*a));
+        const theta=mix(90,angle,Math.sin(a*PI*.5))*rad;
+        const x=mix(river[9],px+side*mix(offset,138,b)*Math.sin(theta),.13+.87*b);
+        const z=mix(-111,pz+138*Math.cos(theta),a);
+        const y=w+span*[.59,.83,1.03,1.18,1.27,1.31][i]+3;
+        const [yaw,pitch]=focus(x,y,z,.95);
+        const k=ease(Math.min(1,(i+1)/3.5));
+        put(x,y,z,mix(-side*12,yaw,k),mix(5,pitch,k));
       }
-      // 镜头五，太阳西斜，绕峰运行。镜头六，星夜逐渐拉远，然后回到次日清晨。
-      for(let i=0;i<6;i++){
-        const [x,z]=orbit(1.92-3.3*i/5);
-        put(x,Math.max(24,peak[1]+36+i*3-this.ground(x,z)),z,...focus);
+      // ⑤ 越过鞍部回望湖面，山顶保持在画面上半部，再向受光的侧面绕行。
+      for(let i=1;i<=5;i++){
+        const a=i/5,theta=mix(angle,25,a*(.55+.45*a))*rad;
+        const r=138+46*a;
+        const x=px+side*r*Math.sin(theta),z=pz+r*Math.cos(theta);
+        const y=py+span*[.25,.13,.012,-.11,-.16][i-1]+3;
+        put(x,y,z,...focus(x,y,z,1));
       }
-      for(const [k,z,h] of [[.19,-42,61],[.55,216,47],[.87,384,-26],[1,350,12]]){
-        const px=mix(orbit(-1.38)[0],-38*s,k),pz=z*s;
-        put(px,k===1?h:Math.max(12,peak[1]+h-this.ground(px,pz)),pz,
-          mix(focus[0],-36*s,k),mix(focus[1],low,k)+m*.25*Math.sin(Math.PI*k),mix(focus[2],-98*s,k));
+      // ⑥ 后退至山谷上空，视线缓缓上移露出银河，次日清晨落回同一片草甸。
+      const [ex,ey,ez,eyaw]=track[25];
+      for(let i=0;i<4;i++){
+        const a=[.22,.58,.87,1][i];
+        const x=mix(ex,ax,a),z=mix(ez,az+26,[.31,.66,.93,1][i]);
+        const y=mix(ey,y0+10,[.06,.25,.56,.88][i]);
+        put(x,y,z,mix(eyaw/rad,dawn,a),[.1,3.1,5.5,1][i]);
       }
-      // 预采样地表，向前和向后传播必要的最低安全高度，再做平滑。
-      // 这样能在高山到来之前抬升，不必每帧跟随每一块碎石上下抖动。
+      // 将样条离散成安全航线。俯仰与高度分开平滑，飞近峰顶时不会突然掉头。
       const per=32,n=track.length*per,route=[];
+      const minimum=new Float32Array(n);
       for(let i=0;i<n;i++){
         const p=sample(track,i/per);
-        p[0]=xz(p[0]);p[2]=xz(p[2]);
-        p[1]=this.ground(p[0],p[2])+Math.max(3.5,p[1]);
+        const x=clamp(p[0],-edge,edge),z=clamp(p[2],-edge,edge);
+        let low=Math.max(h(x,z),crown(x,z));
+        // 陡峭的喀斯特山峰可能比一个采样间隔更窄，此时按网格尺寸加密检测。
+        const next=sample(track,(i+1)/per);
+        const count=Math.ceil(Math.hypot(next[0]-x,next[2]-z)/(Math.min(2,(t.step||4)/scale*.25)));
+        for(let j=1;j<count;j++){
+          const u=mix(x,next[0],j/count),v=mix(z,next[2],j/count);
+          low=Math.max(low,h(u,v),crown(u,v));
+        }
+        // 俯瞰云海时保留云隙与中远景，避免在孤立的石柱间频繁推拉。
+        if(s.preset===3)low=Math.max(low,.715*m);
+        minimum[i]=low+3.1;
+        p[0]=x*scale;p[2]=z*scale;
+        if(s.preset===3&&i<15*per)p[4]-=9*rad*Math.sin(i*PI/(15*per));
         route.push(p);
       }
-      for(const direction of [1,-1]){
+      // 在相机通过前后都保留安全余量，再做加权平滑，越过尖峰时不会突然弹起。
+      const half=12;
+      for(let i=0;i<n;i++)for(let j=-half;j<=half;j++){
+        route[i][1]=Math.max(route[i][1],minimum[(i+j+n)%n]);
+      }
+      // 双向传播爬升约束，对较陡山坡提前拉升，离开后再缓慢降低。
+      for(const dir of [1,-1]){
         for(let i=0;i<2*n;i++){
-          const j=(i*direction+2*n)%n,k=(j+direction+n)%n;
-          route[k][1]=Math.max(route[k][1],route[j][1]-(j>n*.88?3.6:2.15));
+          const j=(i*dir+2*n)%n,k=(j+dir+n)%n;
+          route[k][1]=Math.max(route[k][1],route[j][1]-(j<per*4?.58:1.54));
         }
       }
-      const heights=route.map(p=>p[1]);
-      for(let i=0;i<n;i++){
-        let y=0;
-        for(let j=-9;j<=9;j++)y+=(10-Math.abs(j))*heights[(i+j+n)%n];
-        route[i][1]=Math.max(y/100,heights[i]-1.3);
-      }
-      // 先将相邻视线角展开到同一圈，再在时间窗内平滑方向。
-      // 特别是峰顶偏离山脊时，镜头不会因为经过瞄准点而突然掉头。
-      const angles=route.map(([x,y,z,tx,ty,tz])=>[
-        Math.atan2(tx-x,z-tz),Math.atan2(ty-y,Math.hypot(tx-x,tz-z))
-      ]);
+      const frames=[];
       for(let i=0;i<n;i++){
         const p=route[i];
-        let yaw=0,pitch=0,total=0,last=angles[(i+n-30)%n][0];
-        for(let j=-30;j<=30;j++){
-          const [a,b]=angles[(i+j+n)%n],weight=31-Math.abs(j);
-          last+=Math.atan2(Math.sin(a-last),Math.cos(a-last));
-          yaw+=last*weight;pitch+=b*weight;total+=weight;
+        let y=0,yaw=0,pitch=0;
+        for(let j=-19;j<=19;j++){
+          const k=(i+j+n)%n,weight=(20-Math.abs(j))/400;
+          if(Math.abs(j)<=half)y+=route[k][1]*(half+1-Math.abs(j))/((half+1)**2);
+          yaw+=(p[3]+wrap(route[k][3]-p[3]))*weight;
+          pitch+=route[k][4]*weight;
         }
-        yaw/=total;pitch/=total;
-        p[3]=p[0]+100*Math.sin(yaw);
-        p[4]=p[1]+100*Math.tan(clamp(pitch,-1.3,1.3));
-        p[5]=p[2]-100*Math.cos(yaw);
+        // 使用单位圆上的方向插值，跨过 ±π 时依然沿短弧旋转。
+        frames.push([p[0],y,p[2],Math.sin(yaw),Math.cos(yaw),pitch]);
       }
-      return route;
+      return frames;
     }
     follow(){
       const phase=this.elapsed/this.duration;
-      const [x,y,z,tx,ty,tz]=sample(this.route,phase*this.route.length);
+      const [x,y,z,sinYaw,cosYaw,pitch]=sample(this.route,phase*this.route.length);
       this.pos=[x,y,z];this.constrain();
-      // 以瞄准点构造视线；绕过 ±π 时取较小的转角。
-      const dx=tx-x,dz=tz-z,delta=Math.atan2(dx,-dz)-this.yaw;
+      const delta=Math.atan2(sinYaw,cosYaw)-this.yaw;
       this.yaw+=Math.atan2(Math.sin(delta),Math.cos(delta));
-      this.pitch=clamp(Math.atan2(ty-this.pos[1],Math.hypot(dx,dz)),-1.46,1.46);
-      // 连续插值到次日清晨，最后再把时间映射回 24 小时制。
-      const hours=[6.6,8.7,10.8,13,16,18.7,30.6];
-      const k=Math.floor(phase*6),deltaHour=phase*6-k;
-      this.settings.time=mix(hours[k],hours[k+1],k===5?ease(deltaHour):deltaHour)%24;
+      this.pitch=clamp(pitch,-1.46,1.46);
+      // 各段晨昏变化保留缓入缓出，最后的黎明与第一帧完全衔接。
+      const hours=[6.96,8.46,10.8,13.6,16.15,18.25,30.96];
+      const k=Math.min(5,Math.floor(phase*6)),d=phase*6-k;
+      // 相邻时段共用同一个变化率，落日不会突然变速，跨过午夜后自然回到起点。
+      const rate=i=>{
+        const a=i===0?hours[5]-24:hours[i-1],b=hours[i],c=i===6?hours[1]+24:hours[i+1];
+        return 2*(b-a)*(c-b)/(c-a);
+      };
+      this.settings.time=(mix(hours[k],hours[k+1],ease(d))+d*(1-d)*((1-d)*rate(k)-d*rate(k+1)))%24;
     }
   }
   if(typeof window!=='undefined')window.FlightCamera=FlightCamera;
